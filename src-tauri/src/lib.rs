@@ -233,6 +233,8 @@ pub fn run() {
             commands::purchases_set_gating_from_answer,
             commands::purchases_apply,
             commands::preview_select,
+            commands::preview_input,
+            commands::preview_select_mode,
             commands::preview_navigate,
             commands::preview_shot_save,
             commands::preview_shot_get,

@@ -706,7 +706,8 @@
         "bar": "Balk",
         "other": "{{widget}}"
       },
-      "exceeded": "Claude heeft ook iets buiten het gemarkeerde vak aangepast."
+      "exceeded": "Claude heeft ook iets buiten het gemarkeerde vak aangepast.",
+      "gone": "Het gekozen element is na de wijziging verdwenen, dus de selectie is gewist."
     },
     "testrun": "Start testrun",
     "loadingPage": "Pagina wordt geladen…",
@@ -728,7 +729,17 @@
       "fix": "Laat Claude dit oplossen"
     },
     "backToComputer": "Terug naar preview op de computer",
-    "follow": "“{{name}}” wordt getoond"
+    "follow": "“{{name}}” wordt getoond",
+    "cursor": {
+      "label": "Cursormodus",
+      "operate": "App bedienen",
+      "select": "Elementen selecteren",
+      "operateHint": "App bedienen (H): tikken, scrollen en typen zoals op een telefoon",
+      "selectHint": "Elementen selecteren (V): klik op een element of sleep een vak om aan de chat te zeggen wat er moet veranderen"
+    },
+    "input": {
+      "layer": "Voorbeeld van de app. Alles wat je hier doet gaat naar de app. Druk op Tab om eruit te gaan."
+    }
   },
   "demo": {
     "banner": "Demo in je browser: een gesimuleerde backend. Er wordt geen echte Flutter, Git of Claude gebruikt.",

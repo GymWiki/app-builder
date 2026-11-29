@@ -706,7 +706,8 @@
         "bar": "Bar",
         "other": "{{widget}}"
       },
-      "exceeded": "Claude also changed something outside the marked box."
+      "exceeded": "Claude also changed something outside the marked box.",
+      "gone": "The selected element is gone after the change, so the selection was cleared."
     },
     "testrun": "Start test run",
     "loadingPage": "Loading page…",
@@ -728,7 +729,17 @@
       "fix": "Let Claude fix this"
     },
     "backToComputer": "Back to computer preview",
-    "follow": "Showing “{{name}}”"
+    "follow": "Showing “{{name}}”",
+    "cursor": {
+      "label": "Cursor mode",
+      "operate": "Use the app",
+      "select": "Select elements",
+      "operateHint": "Use the app (H): tap, scroll and type like on a phone",
+      "selectHint": "Select elements (V): click an element, or drag a box, to tell the chat what to change"
+    },
+    "input": {
+      "layer": "App preview. Everything you do here goes to the app. Press Tab to leave."
+    }
   },
   "demo": {
     "banner": "Demo in your browser: a simulated backend. No real Flutter, Git or Claude is used.",

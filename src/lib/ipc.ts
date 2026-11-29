@@ -68,6 +68,19 @@ export async function onEvent<T>(name: string, cb: (payload: T) => void): Promis
   return listen<T>(name, (e) => cb(e.payload));
 }
 
+export type PreviewInput = {
+  kind: "move" | "down" | "up" | "wheel" | "key_down" | "key_up" | "text";
+  x?: number;
+  y?: number;
+  dx?: number;
+  dy?: number;
+  buttons?: number;
+  clickCount?: number;
+  key?: string;
+  text?: string;
+  modifiers?: number;
+};
+
 export type UiKit = {
   id: string;
   name: string;
@@ -136,8 +149,12 @@ export const api = {
     call<void>("purchases_apply", { projectId, language, confirmed }),
   purchasesSuggestId: (name: string, kind: ProductKind, period: ProductPeriod | null) =>
     call<string>("purchases_suggest_id", { name, kind, period }),
-  previewSelect: (projectId: string, bbox: [number, number, number, number]) =>
-    call<{ selection: Selection; prompt: string }>("preview_select", { projectId, bbox }),
+  previewSelect: (projectId: string, bbox: [number, number, number, number], single = false) =>
+    call<{ selection: Selection; prompt: string }>("preview_select", { projectId, bbox, single }),
+  /** Bedienen: een muis-, wiel- of toetsgebeurtenis (positie in % van het telefoonscherm) naar de app. Geeft terug of er een tekstveld in focus is. */
+  previewInput: (event: PreviewInput) => call<boolean>("preview_input", { event }),
+  /** Selectiemodus van de app (inspector aan): klikken selecteert in plaats van te bedienen. */
+  previewSelectMode: (on: boolean) => call<void>("preview_select_mode", { on }),
   previewNavigate: (route: string) => call<void>("preview_navigate", { route }),
   previewShotSave: (projectId: string, screen: string, data: string) =>
     call<void>("preview_shot_save", { projectId, screen, data }),

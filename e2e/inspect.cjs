@@ -12,6 +12,7 @@ const ok = (c, m) => {
   p.on("pageerror", (e) => errs.push(e.message));
   p.on("console", (m) => m.type() === "error" && errs.push(m.text()));
   await p.goto("http://localhost:1420/?mock=inspect#/project/friday_scores");
+  await p.getByRole("radio", { name: "Select elements" }).click();
   await p.getByTestId("pick-layer").waitFor({ timeout: 8000 });
   ok((await p.locator("iframe").count()) === 0, "no iframe in inspect mode");
   await p.locator('img[src^="data:image/svg+xml"]').waitFor({ timeout: 5000 });

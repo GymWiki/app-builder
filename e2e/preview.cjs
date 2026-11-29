@@ -25,12 +25,14 @@ const ok = (c, m) => {
     await p.getByTestId("pick-banner").getByText("Whole page: HomeScreen.").isVisible(),
     "banner says the whole page is selected",
   );
+  await p.getByRole("radio", { name: "Select elements" }).click();
   const layer = p.getByTestId("pick-layer");
   const lb = await layer.boundingBox();
-  // een gewone klik (of te klein vak) kiest niets en bedient de app niet
+  // een gewone klik kiest één element en bedient de app niet
   await p.mouse.click(lb.x + lb.width * 0.5, lb.y + lb.height * 0.4);
-  await p.getByTestId("pick-banner").getByText("Drag to draw a box.").waitFor();
-  ok((await p.locator("[data-kind=element]").count()) === 0, "a plain click selects nothing");
+  await p.locator("[data-kind=element]").waitFor();
+  ok(true, "a plain click selects one element (and does not operate the app)");
+  await p.getByRole("button", { name: "Select whole page" }).click();
   // slepen tekent het vak
   await p.mouse.move(lb.x + lb.width * 0.2, lb.y + lb.height * 0.3);
   await p.mouse.down();

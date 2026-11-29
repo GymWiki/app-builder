@@ -25,6 +25,8 @@ export const usePreview = create<{
   crawling: boolean;
   /** Wanneer Studio zelf voor het laatst naar een route navigeerde (ms); routes kort daarna zijn geen keuze van de gebruiker. */
   navAt: number;
+  /** Staat er een tekstveld van de app in focus? Dan zijn toetsen voor de app en niet voor de sneltoetsen van Studio. */
+  appEditing: boolean;
   refresh: () => Promise<void>;
 }>((set) => ({
   state: initial,
@@ -34,6 +36,7 @@ export const usePreview = create<{
   routeSeq: 0,
   crawling: false,
   navAt: 0,
+  appEditing: false,
   refresh: async () => set({ state: await api.previewState() }),
 }));
 

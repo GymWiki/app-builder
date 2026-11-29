@@ -265,7 +265,8 @@ pub fn current_route(rpc: &mut Rpc) -> AppResult<String> {
 }
 
 /// Zet een vak (procenten) om in een selectie via de inspector. `viewport` = de afmetingen in CSS-pixels.
-pub fn select_box(vm_ws: &str, page_ws: &str, project_dir: &Path, viewport: (u32, u32), bbox: [f64; 4], screens: &[(String, String)]) -> AppResult<Selection> {
+/// `keep_overlay`: de selectiemodus van Flutter blijft aan (de rand om het gekozen element blijft zichtbaar); `single`: alleen het midden van het vak (een klik).
+pub fn select_box(vm_ws: &str, page_ws: &str, project_dir: &Path, viewport: (u32, u32), bbox: [f64; 4], screens: &[(String, String)], keep_overlay: bool, single: bool) -> AppResult<Selection> {
     let mut vm = Rpc::connect(vm_ws, Duration::from_millis(500))?;
     // Na een hot restart is het isolate-id nieuw: telkens opnieuw opvragen.
     let iso = vm.call("getVM", json!({}))?["isolates"][0]["id"].as_str().ok_or_else(|| AppError::NotFound("isolate".into()))?.to_string();
@@ -284,7 +285,8 @@ pub fn select_box(vm_ws: &str, page_ws: &str, project_dir: &Path, viewport: (u32
     let mut targets: Vec<Target> = vec![];
     let mut screen: Option<(String, String)> = None;
     let mut result = Ok(());
-    for (px, py) in sample_points(bbox) {
+    let points = if single { vec![(bbox[0] + bbox[2] / 2.0, bbox[1] + bbox[3] / 2.0)] } else { sample_points(bbox) };
+    for (px, py) in points {
         let (x, y) = (px / 100.0 * viewport.0 as f64, py / 100.0 * viewport.1 as f64);
         let step = (|| -> AppResult<()> {
             // Vangnet: de preview is de échte app. Staat de selectiemodus niet meer aan (bv. na een hot restart tijdens het meten), dan
@@ -315,7 +317,9 @@ pub fn select_box(vm_ws: &str, page_ws: &str, project_dir: &Path, viewport: (u32
             break;
         }
     }
-    let _ = ext(&mut vm, "show", json!({ "enabled": "false" }));
+    if !keep_overlay {
+        let _ = ext(&mut vm, "show", json!({ "enabled": "false" }));
+    }
     let _ = ext(&mut vm, "disposeGroup", json!({ "objectGroup": group }));
     vm.close();
     page.close();
@@ -328,6 +332,137 @@ pub fn select_box(vm_ws: &str, page_ws: &str, project_dir: &Path, viewport: (u32
     }
     Ok(Selection { screen: screen.as_ref().map(|s| s.0.clone()), screen_file: screen.map(|s| s.1), targets, bbox: Some(bbox) })
 }
+
+/// Zet de selectiemodus van Flutter aan of uit (de overlay met rand en naam rond het element onder de muis).
+pub fn set_inspector_overlay(vm_ws: &str, on: bool) -> AppResult<()> {
+    // Vlak na de start of een hot restart is de extensie er nog niet (of is het isolate-id net nieuw): even opnieuw proberen.
+    let mut last = AppError::NotFound("inspector".into());
+    for attempt in 0..20 {
+        let r = (|| -> AppResult<()> {
+            let mut vm = Rpc::connect(vm_ws, Duration::from_millis(500))?;
+            let isolates = vm.call("getVM", json!({}))?["isolates"].clone();
+            let mut done = false;
+            // De extensie hangt aan het isolate van de app: probeer ze allemaal.
+            for iso in isolates.as_array().cloned().unwrap_or_default() {
+                let Some(id) = iso["id"].as_str() else { continue };
+                match vm.call("ext.flutter.inspector.show", json!({ "isolateId": id, "enabled": on.to_string() })) {
+                    Ok(_) => {
+                        done = true;
+                        break;
+                    }
+                    Err(e) => {
+                        let ext = vm.call("getIsolate", json!({ "isolateId": id })).map(|i| i["extensionRPCs"].to_string()).unwrap_or_default();
+                        log::debug!("inspector show on {id} failed: {e}; extensions: {}", ext.chars().take(300).collect::<String>());
+                    }
+                }
+            }
+            vm.close();
+            if done { Ok(()) } else { Err(AppError::NotFound("inspector extension".into())) }
+        })();
+        match r {
+            Ok(()) => return Ok(()),
+            Err(e) => last = e,
+        }
+        if attempt < 19 {
+            std::thread::sleep(Duration::from_millis(1000));
+        }
+    }
+    Err(last)
+}
+
+/// Een invoergebeurtenis van de gebruiker op het canvas (coördinaten in procenten van het telefoonscherm).
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InputEvent {
+    /// move | down | up | wheel | key_down | key_up | text
+    pub kind: String,
+    #[serde(default)]
+    pub x: f64,
+    #[serde(default)]
+    pub y: f64,
+    #[serde(default)]
+    pub dx: f64,
+    #[serde(default)]
+    pub dy: f64,
+    /// 1 = linkermuisknop ingedrukt (slepen).
+    #[serde(default)]
+    pub buttons: u32,
+    #[serde(default = "one")]
+    pub click_count: u32,
+    #[serde(default)]
+    pub key: Option<String>,
+    #[serde(default)]
+    pub text: Option<String>,
+    /// Bitmasker van CDP: 1 alt, 2 ctrl, 4 meta, 8 shift.
+    #[serde(default)]
+    pub modifiers: u32,
+}
+fn one() -> u32 {
+    1
+}
+
+fn key_code(key: &str) -> Option<u32> {
+    Some(match key {
+        "Backspace" => 8,
+        "Tab" => 9,
+        "Enter" => 13,
+        "Escape" => 27,
+        "End" => 35,
+        "Home" => 36,
+        "ArrowLeft" => 37,
+        "ArrowUp" => 38,
+        "ArrowRight" => 39,
+        "ArrowDown" => 40,
+        "Delete" => 46,
+        _ => return None,
+    })
+}
+
+/// Vertaalt een invoergebeurtenis naar CDP-aanroepen (methode + parameters). Alleen vaste soorten, begrensde tekst; nooit zelf uitvoerbare code.
+pub fn cdp_calls(ev: &InputEvent, viewport: (u32, u32)) -> AppResult<Vec<(&'static str, Value)>> {
+    let px = ev.x.clamp(0.0, 100.0) / 100.0 * viewport.0 as f64;
+    let py = ev.y.clamp(0.0, 100.0) / 100.0 * viewport.1 as f64;
+    let mouse = |ty: &str, extra: Value| {
+        let mut v = json!({ "type": ty, "x": px, "y": py, "button": "left", "buttons": ev.buttons.min(1), "modifiers": ev.modifiers & 15 });
+        if let (Some(o), Some(e)) = (v.as_object_mut(), extra.as_object()) {
+            o.extend(e.clone());
+        }
+        v
+    };
+    Ok(match ev.kind.as_str() {
+        "move" => vec![("Input.dispatchMouseEvent", { let mut m = mouse("mouseMoved", json!({})); if ev.buttons == 0 { m["button"] = json!("none"); } m })],
+        "down" => vec![("Input.dispatchMouseEvent", mouse("mousePressed", json!({ "clickCount": ev.click_count.clamp(1, 3), "buttons": 1 })))],
+        "up" => vec![("Input.dispatchMouseEvent", mouse("mouseReleased", json!({ "clickCount": ev.click_count.clamp(1, 3), "buttons": 0 })))],
+        "wheel" => vec![("Input.dispatchMouseEvent", { let mut m = mouse("mouseWheel", json!({ "deltaX": ev.dx.clamp(-2000.0, 2000.0), "deltaY": ev.dy.clamp(-2000.0, 2000.0) })); m["button"] = json!("none"); m })],
+        "key_down" | "key_up" => {
+            let key = ev.key.as_deref().filter(|k| !k.is_empty() && k.chars().count() <= 16).ok_or_else(|| AppError::Invalid("key".into()))?;
+            let printable = key.chars().count() == 1 && ev.modifiers & 6 == 0;
+            let code = key_code(key);
+            if !printable && code.is_none() && key.chars().count() > 1 {
+                return Ok(vec![]); // onbekende speciale toets (F-toetsen, Shift alleen, …): niets doen
+            }
+            let down = ev.kind == "key_down";
+            let mut v = json!({ "type": if down { if printable || key == "Enter" { "keyDown" } else { "rawKeyDown" } } else { "keyUp" }, "key": key, "modifiers": ev.modifiers & 15 });
+            if let Some(c) = code {
+                v["windowsVirtualKeyCode"] = json!(c);
+            }
+            if down && printable {
+                v["text"] = json!(key);
+            } else if down && key == "Enter" {
+                v["text"] = json!("\r");
+            }
+            vec![("Input.dispatchKeyEvent", v)]
+        }
+        "text" => {
+            let t: String = ev.text.clone().unwrap_or_default().chars().take(2000).collect();
+            if t.is_empty() { vec![] } else { vec![("Input.insertText", json!({ "text": t }))] }
+        }
+        _ => return Err(AppError::Invalid("input kind".into())),
+    })
+}
+
+/// Staat er een tekstveld in de app in focus? (Dan horen toetsen bij de app en niet bij sneltoetsen van Studio.)
+pub const EDITING_JS: &str = "(() => { const a = document.activeElement; return !!a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable === true); })()";
 
 /// Zet de browser op het formaat van de gekozen telefoon (alleen op de verbinding die het scherm doorstuurt).
 pub fn viewport_params(w: u32, h: u32) -> Value {

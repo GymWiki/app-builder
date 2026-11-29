@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, FolderSearch, ListTree, PanelLeft, PanelRight, RotateCw, Settings, Sparkles } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router";
 import { ChatPanel, type ChatContext } from "@/features/chat/chat-panel";
@@ -18,6 +18,7 @@ import { PublishView, type PublishTab } from "@/features/sections/publish/publis
 import { useChecklist } from "@/features/sections/publish/use-checklist";
 import { AutoRetest } from "@/features/sections/publish/auto-retest";
 import { PreviewPanel, type PickBox } from "@/features/preview/preview-panel";
+import { loadCursor, saveCursor, useCursorShortcuts, type CursorMode } from "@/features/preview/cursor";
 import { Group, Panel, Separator, useDefaultLayout, usePanelRef } from "react-resizable-panels";
 import { EmptyState } from "@/components/ds/empty-state";
 import { Panel as Pane } from "@/components/ds/card";
@@ -41,6 +42,8 @@ import { PagesGrid } from "./pages-grid";
 import { scopePages, type Scope } from "./scope";
 import { useTasks } from "@/features/tasks/task-store";
 import { usePreview } from "@/features/preview/preview-store";
+import { useChat } from "@/features/chat/chat-store";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import type { DeviceId } from "./phone-frame";
 import { SECTIONS, type SectionId } from "./sections";
@@ -77,6 +80,16 @@ export default function ProjectPage() {
   const [pick, setPick] = useState<PickBox | null>(null);
   const [info, setInfo] = useState<{ selection: Selection; prompt: string } | null>(null);
   const [selecting, setSelecting] = useState(false);
+  const [cursorState, setCursorState] = useState<{ id: string; mode: CursorMode } | null>(null);
+  const cursor: CursorMode = cursorState?.id === id ? cursorState.mode : loadCursor(id);
+  const pickSingle = useRef(false);
+  const setCursor = useCallback(
+    (m: CursorMode) => {
+      setCursorState({ id, mode: m });
+      saveCursor(id, m);
+    },
+    [id],
+  );
   const selectSeq = useRef(0);
   const inspect = usePreview((s) => s.state.mode === "inspect");
   const graph = useQuery({ queryKey: ["screens", id], queryFn: () => api.screensGraph(id) });
@@ -103,8 +116,9 @@ export default function ProjectPage() {
   );
 
   /** Vak gewijzigd: laat de widget inspector zoeken welke widgets erin staan (alleen in inspect-modus; anders blijft het bij vak + screenshot). */
-  const changePick = (box: PickBox | null, projectId: string) => {
+  const changePick = (box: PickBox | null, projectId: string, single = false) => {
     const seq = ++selectSeq.current;
+    pickSingle.current = single;
     setPick(box);
     setInfo(null);
     void api.chatSetSelection(projectId, []).catch(() => undefined);
@@ -114,7 +128,7 @@ export default function ProjectPage() {
     }
     setSelecting(true);
     api
-      .previewSelect(projectId, [box.x, box.y, box.w, box.h])
+      .previewSelect(projectId, [box.x, box.y, box.w, box.h], single)
       .then((r) => {
         if (seq !== selectSeq.current) return;
         setInfo(r);
@@ -124,6 +138,52 @@ export default function ProjectPage() {
       .catch(() => undefined)
       .finally(() => seq === selectSeq.current && setSelecting(false));
   };
+  const openChat = () => {
+    if (chatHidden) chatRef.current?.expand();
+    setTimeout(() => document.querySelector<HTMLTextAreaElement>("[data-chat-input]")?.focus(), 80);
+  };
+  const { spaceHeld } = useCursorShortcuts({
+    enabled: true,
+    appEditing: () => usePreview.getState().appEditing,
+    setMode: setCursor,
+    onEscape: () => changePick(null, id),
+  });
+
+  // Na een wijziging van de AI: de selectie opnieuw koppelen (regels verschuiven); is het element weg, dan netjes wissen.
+  const chatRunning = useChat((s) => s.byProject[id]?.running ?? false);
+  const wasRunning = useRef(false);
+  const relinkSeq = useRef(0);
+  useEffect(() => {
+    const was = wasRunning.current;
+    wasRunning.current = chatRunning;
+    if (!was || chatRunning || !pick || !info || !inspect) return;
+    const mine = ++relinkSeq.current;
+    const sel = info.selection;
+    const attempt = async (n: number): Promise<void> => {
+      if (mine !== relinkSeq.current) return;
+      try {
+        const r = await api.previewSelect(id, [pick.x, pick.y, pick.w, pick.h], pickSingle.current);
+        if (mine !== relinkSeq.current) return;
+        const same = r.selection.targets.filter((t) => sel.targets.some((o) => o.widget === t.widget && (o.text ?? "") === (t.text ?? "")));
+        if (same.length === 0 && r.selection.targets.length > 0 && sel.targets.length > 0) {
+          toast(t("preview.pick.gone"));
+          changePick(null, id);
+          return;
+        }
+        setInfo(r);
+        void api.chatSetSelection(id, rangesOf(r.selection)).catch(() => undefined);
+      } catch {
+        if (n < 2) {
+          await new Promise((res) => setTimeout(res, 1500));
+          return attempt(n + 1);
+        }
+        toast(t("preview.pick.gone"));
+        changePick(null, id);
+      }
+    };
+    setTimeout(() => void attempt(0), 1500);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chatRunning]);
   const [publishTab, setPublishTab] = useState<PublishTab>("checklist");
   const [jump, setJump] = useState<JumpTarget | null>(null);
   const checklist = useChecklist(id);
@@ -500,10 +560,14 @@ export default function ProjectPage() {
                   pick={screen ? pick : null}
                   selection={info?.selection ?? null}
                   selecting={selecting}
-                  onPick={(pt) => {
-                    changePick(pt, p.id);
+                  onPick={(pt, opts) => {
+                    changePick(pt, p.id, !!opts?.single);
                     if (pt) setContextOff(false);
                   }}
+                  mode={spaceHeld ? "operate" : cursor}
+                  cursor={cursor}
+                  onCursor={setCursor}
+                  onOpenChat={openChat}
                 />
               </section>
             </Panel>

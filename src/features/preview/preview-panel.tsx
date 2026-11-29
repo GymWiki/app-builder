@@ -13,6 +13,9 @@ import type { Device, PreviewStatus, ScreenNode } from "@/lib/types";
 import { AskButton } from "@/features/sections/shared";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DeviceDialog } from "./device-dialog";
+import { CursorModes } from "./cursor-modes";
+import type { CursorMode } from "./cursor";
+import { InputLayer } from "./input-layer";
 import { usePreview } from "./preview-store";
 import { summarize } from "@/lib/selection-label";
 import type { Selection } from "@/lib/types";
@@ -43,6 +46,10 @@ export function PreviewPanel({
   selection,
   selecting,
   onTestrun,
+  mode = "select",
+  cursor = "select",
+  onCursor,
+  onOpenChat,
 }: {
   projectId: string;
   device: DeviceId;
@@ -53,12 +60,19 @@ export function PreviewPanel({
   nodes?: ScreenNode[];
   /** Het gekozen element (positie in procenten van het telefoonscherm), of `null` = de hele pagina. */
   pick?: PickBox | null;
-  onPick?: (p: PickBox | null) => void;
+  onPick?: (p: PickBox | null, opts?: { single?: boolean }) => void;
   /** Wat de widget inspector in het vak vond (alleen in inspect-modus) en of dat nog wordt opgezocht. */
   selection?: Selection | null;
   selecting?: boolean;
   /** "Start testrun" (de AI-testrun); klikken in de app zelf doet niets, dat is hiervoor gereserveerd. */
   onTestrun?: () => void;
+  /** Wat het canvas nu doet (kan tijdelijk afwijken van de keuze: Spatie ingedrukt = bedienen). */
+  mode?: CursorMode;
+  /** De gekozen cursormodus (topbar). */
+  cursor?: CursorMode;
+  onCursor?: (m: CursorMode) => void;
+  /** Dubbelklik op een element in Selecteren: meteen de chat daarvoor openen. */
+  onOpenChat?: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const state = usePreview((s) => s.state);
@@ -76,6 +90,9 @@ export function PreviewPanel({
   const [frameKey, setFrameKey] = useState(0);
   const [drag, setDrag] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   const [tooSmall, setTooSmall] = useState(false);
+  const hoverAt = useRef(0);
+  // Ook in een ref: een snelle klik (neerdrukken en loslaten binnen één frame) mag niet wachten op een render.
+  const dragRef = useRef<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   const chatRunning = useChat((s) => s.byProject[projectId]?.running ?? false);
   const onDevice = mine && state.target !== "web";
 
@@ -124,6 +141,17 @@ export function PreviewPanel({
 
   const active = status === "running" || status === "reloading";
   const live = active && !onDevice && !!state.url;
+
+  // Selecteren: de inspector van de app staat aan (klikken selecteert en tekent zelf de rand); bedienen: uit.
+  const selectActive = inspect && live && mode === "select";
+  useEffect(() => {
+    if (!inspect || !live) return;
+    void api.previewSelectMode(selectActive).catch(() => undefined);
+    return () => {
+      void api.previewSelectMode(false).catch(() => undefined);
+    };
+    // na een hot restart (reloads) of herstart (status) staat de inspector weer uit: opnieuw zetten
+  }, [inspect, live, selectActive, state.reloads, status]);
   const routeOk = !!route && storeRoute === route;
 
   // ── de pagina die in de lijst staat, staat ook in de preview ──
@@ -216,12 +244,23 @@ export function PreviewPanel({
   const isLive = inspect && live && !crawling && liveFor === screenName && routeOk && frame !== null;
   const unlinked = !!screenName && !route;
   const failure = mine ? state.failure : null;
+  const pickLabel = (sel: Selection) => {
+    const m = summarize(sel);
+    return m.kind === "many"
+      ? t("preview.pick.many", { count: m.count, screen: m.screen ?? "" })
+      : t(m.text ? "preview.pick.oneText" : "preview.pick.one", {
+          kind: t(`preview.pick.kinds.${m.element}`, { widget: m.widget }),
+          text: m.text,
+          screen: m.screen ?? "",
+        });
+  };
   const noApp = !live && !onDevice;
   return (
     <div className="flex h-full flex-col">
       <div className="flex h-11 shrink-0 items-center gap-2 border-b px-3">
         {TONE[status] && <StatusBadge tone={TONE[status]!}>{t(`preview.status.${status}`)}</StatusBadge>}
         <div className="flex-1" />
+        {onCursor && <CursorModes mode={cursor} onChange={onCursor} />}
         <Button size="sm" variant="outline" onClick={() => setDevices(true)}>
           <Smartphone /> {t("preview.realDevice")}
         </Button>
@@ -337,10 +376,12 @@ export function PreviewPanel({
               sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
             />
           ) : null}
-          {live && !unlinked ? (
-            // Klikken in de app doen hier niets (dat hoort bij "Testrun"): met slepen teken je een vak voor de chat.
+          {live && !unlinked && mode === "operate" && inspect ? <InputLayer viewport={dims} /> : null}
+          {live && !unlinked && mode === "select" ? (
+            // Selecteren: klikken kiest één element (de app reageert niet), slepen trekt een vak voor meerdere; hover laat de app zelf de rand tekenen.
             <div
               data-testid="pick-layer"
+              data-canvas
               aria-label={t("preview.pick.layer")}
               title={t("preview.pick.layer")}
               className="absolute inset-0 z-10 cursor-crosshair touch-none select-none"
@@ -351,19 +392,36 @@ export function PreviewPanel({
                 const x = ((e.clientX - r.left) / r.width) * 100;
                 const y = ((e.clientY - r.top) / r.height) * 100;
                 setTooSmall(false);
-                setDrag({ x0: x, y0: y, x1: x, y1: y });
+                dragRef.current = { x0: x, y0: y, x1: x, y1: y };
+                setDrag(dragRef.current);
               }}
               onPointerMove={(e) => {
-                if (!drag) return;
+                if (!dragRef.current) {
+                  // Hover: de app tekent zelf een lichte rand om het element onder de muis (alleen met inspector).
+                  if (inspect) {
+                    const r = e.currentTarget.getBoundingClientRect();
+                    const now = Date.now();
+                    if (now - hoverAt.current > 60) {
+                      hoverAt.current = now;
+                      void api
+                        .previewInput({ kind: "move", x: ((e.clientX - r.left) / r.width) * 100, y: ((e.clientY - r.top) / r.height) * 100 })
+                        .catch(() => undefined);
+                    }
+                  }
+                  return;
+                }
                 const r = e.currentTarget.getBoundingClientRect();
                 const clamp = (v: number) => Math.min(100, Math.max(0, v));
-                setDrag({
-                  ...drag,
+                dragRef.current = {
+                  ...dragRef.current,
                   x1: clamp(((e.clientX - r.left) / r.width) * 100),
                   y1: clamp(((e.clientY - r.top) / r.height) * 100),
-                });
+                };
+                setDrag(dragRef.current);
               }}
               onPointerUp={() => {
+                const drag = dragRef.current;
+                dragRef.current = null;
                 if (!drag) return;
                 const box = {
                   x: Math.round(Math.min(drag.x0, drag.x1)),
@@ -372,10 +430,21 @@ export function PreviewPanel({
                   h: Math.round(Math.abs(drag.y1 - drag.y0)),
                 };
                 setDrag(null);
-                if (box.w < MIN_BOX || box.h < MIN_BOX) setTooSmall(true);
+                if (box.w < MIN_BOX && box.h < MIN_BOX) {
+                  // een klik: één element (de middelste meetpunt van een klein vak rond de klik)
+                  const cx = (drag.x0 + drag.x1) / 2;
+                  const cy = (drag.y0 + drag.y1) / 2;
+                  const click = { x: Math.round(Math.min(94, Math.max(0, cx - 6))), y: Math.round(Math.min(93, Math.max(0, cy - 3.5))), w: 12, h: 7 };
+                  setTooSmall(false);
+                  onPick?.(click, { single: true });
+                } else if (box.w < MIN_BOX || box.h < MIN_BOX) setTooSmall(true);
                 else onPick?.(box);
               }}
-              onPointerCancel={() => setDrag(null)}
+              onDoubleClick={() => onOpenChat?.()}
+              onPointerCancel={() => {
+                dragRef.current = null;
+                setDrag(null);
+              }}
             >
               {(() => {
                 const live = drag
@@ -392,7 +461,16 @@ export function PreviewPanel({
                     data-testid="pick-box"
                     className="border-warning pointer-events-none absolute rounded-sm border-2 shadow-[0_0_0_9999px_rgba(0,0,0,0.38)]"
                     style={{ left: `${live.x}%`, top: `${live.y}%`, width: `${live.w}%`, height: `${live.h}%` }}
-                  />
+                  >
+                    {!drag && selection && selection.targets.length > 0 && (
+                      <span
+                        data-testid="pick-name"
+                        className="bg-warning text-foreground t-small absolute bottom-full left-0 mb-0.5 max-w-[16rem] truncate rounded px-1.5 py-0.5 font-medium"
+                      >
+                        {pickLabel(selection)}
+                      </span>
+                    )}
+                  </span>
                 ) : screenName ? (
                   <span
                     aria-hidden

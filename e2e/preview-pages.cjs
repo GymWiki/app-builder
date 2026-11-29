@@ -19,6 +19,7 @@ const ok = (c, m) => {
   await p.getByTestId("page-skeleton").getByText("Loading page…").waitFor();
   ok(await p.getByTestId("page-skeleton").getByText("HomeScreen").isVisible(), "skeleton shows the page name while starting");
   ok((await p.getByText("Not running").count()) === 0, "no 'not running' badge");
+  await p.getByRole("radio", { name: "Select elements" }).click();
   await phone.waitFor({ timeout: 8000 });
   await p.getByTestId("stored-shot").waitFor({ state: "detached", timeout: 8000 }).catch(() => undefined);
   ok(true, "the start page appears by itself");

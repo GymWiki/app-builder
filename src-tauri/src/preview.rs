@@ -211,6 +211,10 @@ pub struct PreviewManager {
     emit: EmitFn,
     /// Wordt bij elke start door de gebruiker/de app en bij elke stop opgehoogd; de supervisor stopt als zijn nummer niet meer klopt.
     generation: Arc<std::sync::atomic::AtomicU64>,
+    /// Blijvende verbinding met de pagina voor invoer (muis, wiel, toetsen): één verbinding per pagina, opnieuw opgebouwd als hij wegvalt.
+    input_rpc: Mutex<Option<(String, crate::inspect::Rpc)>>,
+    /// Selectiemodus aan: de inspector van Flutter blijft aan, zodat de rand om het element zichtbaar blijft en klikken de app niet bedienen.
+    select_mode: std::sync::atomic::AtomicBool,
 }
 
 /// Hoe vaak de preview na een crash opnieuw wordt gestart.
@@ -256,7 +260,7 @@ fn kill_tree(child: &Arc<Mutex<Child>>, stdin: &Arc<Mutex<Option<ChildStdin>>>) 
 
 impl PreviewManager {
     pub fn new(emit: EmitFn) -> Self {
-        Self { inner: Arc::new(Mutex::new(Inner { state: PreviewState { status: "stopped".into(), target: "web".into(), ..Default::default() }, ..Default::default() })), run: Mutex::new(None), emit, generation: Arc::new(std::sync::atomic::AtomicU64::new(0)) }
+        Self { inner: Arc::new(Mutex::new(Inner { state: PreviewState { status: "stopped".into(), target: "web".into(), ..Default::default() }, ..Default::default() })), run: Mutex::new(None), emit, generation: Arc::new(std::sync::atomic::AtomicU64::new(0)), input_rpc: Mutex::new(None), select_mode: std::sync::atomic::AtomicBool::new(false) }
     }
 
     pub fn state(&self) -> PreviewState {
@@ -571,15 +575,63 @@ impl PreviewManager {
         crate::inspect::navigate_to(&crate::inspect::page_target(cdp_port, web_port)?, route)
     }
 
+    /// Stuurt een invoergebeurtenis naar de app (bedienen). Geeft terug of er daarna een tekstveld in focus is.
+    pub fn input(&self, ev: &crate::inspect::InputEvent) -> AppResult<bool> {
+        let (web_port, cdp_port, viewport, mode) = {
+            let i = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            (i.web_port, i.cdp_port, i.viewport, i.state.mode.clone())
+        };
+        if mode != "inspect" {
+            return Err(AppError::Unsupported("preview input".into()));
+        }
+        let calls = crate::inspect::cdp_calls(ev, viewport)?;
+        let mut g = self.input_rpc.lock().unwrap_or_else(|e| e.into_inner());
+        for attempt in 0..2 {
+            if g.is_none() {
+                let ws = crate::inspect::page_target(cdp_port, web_port)?;
+                *g = Some((ws.clone(), crate::inspect::Rpc::connect(&ws, std::time::Duration::from_millis(500))?));
+            }
+            let rpc = &mut g.as_mut().unwrap().1;
+            let r = (|| -> AppResult<bool> {
+                for (m, p) in &calls {
+                    rpc.call(m, p.clone())?;
+                }
+                if ev.kind == "up" {
+                    let v = rpc.call("Runtime.evaluate", serde_json::json!({ "expression": crate::inspect::EDITING_JS, "returnByValue": true }))?;
+                    return Ok(v["result"]["value"].as_bool().unwrap_or(false));
+                }
+                Ok(false)
+            })();
+            match r {
+                Ok(b) => return Ok(b),
+                Err(e) if attempt == 1 => return Err(e),
+                Err(_) => *g = None, // verbinding weg (herstart): één keer opnieuw
+            }
+        }
+        Ok(false)
+    }
+
+    /// Selectiemodus aan/uit: de inspector van Flutter selecteert in plaats van dat de app reageert, en tekent zelf de rand om het element.
+    pub fn set_select_mode(&self, on: bool) -> AppResult<()> {
+        self.select_mode.store(on, std::sync::atomic::Ordering::SeqCst);
+        let (vm, mode) = {
+            let i = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            (i.vm_ws.clone(), i.state.mode.clone())
+        };
+        let Some(vm) = vm.filter(|_| mode == "inspect") else { return Ok(()) };
+        crate::inspect::set_inspector_overlay(&vm, on)
+    }
+
     /// Zet een vak (procenten van het telefoonscherm) om in widgets uit de code van het project, via de widget inspector.
-    pub fn select_box(&self, project_dir: &Path, bbox: [f64; 4], screens: &[(String, String)]) -> AppResult<crate::selection::Selection> {
+    /// `single` = een klik op het midden van het vak (één element).
+    pub fn select_box(&self, project_dir: &Path, bbox: [f64; 4], screens: &[(String, String)], single: bool) -> AppResult<crate::selection::Selection> {
         let (vm, web_port, cdp_port, viewport, mode) = {
             let i = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             (i.vm_ws.clone(), i.web_port, i.cdp_port, i.viewport, i.state.mode.clone())
         };
         let vm = vm.filter(|_| mode == "inspect").ok_or_else(|| AppError::NotFound("inspector".into()))?;
         let page = crate::inspect::page_target(cdp_port, web_port)?;
-        crate::inspect::select_box(&vm, &page, project_dir, viewport, bbox, screens)
+        crate::inspect::select_box(&vm, &page, project_dir, viewport, bbox, screens, self.select_mode.load(std::sync::atomic::Ordering::SeqCst), single)
     }
 
     /// Handmatig herladen (knop "Vernieuwen").
@@ -1065,7 +1117,7 @@ mod tests {
         let screens = vec![("HomeScreen".to_string(), "lib/home_screen.dart".to_string())];
 
         // 1. de knop "Open list" (gedeeld component PrimaryButton) wordt de aanroep op het scherm
-        let sel = mgr.select_box(&dir, [3.0, 25.4, 22.0, 5.0], &screens).unwrap();
+        let sel = mgr.select_box(&dir, [3.0, 25.4, 22.0, 5.0], &screens, false).unwrap();
         println!("selection 1: {}", sel.prompt());
         let t = sel.targets.iter().find(|t| t.widget == "PrimaryButton").expect("PrimaryButton");
         assert_eq!((t.file.as_str(), t.start_line, t.end_line, t.via_shared), ("lib/home_screen.dart", 22, 25, true));
@@ -1073,7 +1125,7 @@ mod tests {
         assert_eq!(sel.screen.as_deref(), Some("HomeScreen"));
 
         // 2. een vak om twee teksten: beide, zonder de omvattende Column
-        let sel = mgr.select_box(&dir, [3.0, 10.5, 40.0, 12.0], &screens).unwrap();
+        let sel = mgr.select_box(&dir, [3.0, 10.5, 40.0, 12.0], &screens, false).unwrap();
         println!("selection 2: {}", sel.prompt());
         let texts: Vec<_> = sel.targets.iter().map(|t| (t.widget.as_str(), t.start_line)).collect();
         assert!(texts.contains(&("Text", 18)) && texts.contains(&("Text", 20)), "{texts:?}");
@@ -1089,12 +1141,85 @@ mod tests {
             std::thread::sleep(Duration::from_millis(500));
         }
         std::thread::sleep(Duration::from_secs(2));
-        let sel = mgr.select_box(&dir, [3.0, 25.4, 22.0, 5.0], &screens);
+        let sel = mgr.select_box(&dir, [3.0, 25.4, 22.0, 5.0], &screens, false);
         std::fs::write(&file, &original).unwrap();
         let sel = sel.unwrap();
         let t = sel.targets.iter().find(|t| t.widget == "PrimaryButton").unwrap();
         println!("after shift: {} lines {}-{}", t.file, t.start_line, t.end_line);
         assert_eq!((t.start_line, t.end_line), (24, 27));
+        mgr.stop();
+    }
+
+    /// Echte keten: bedienen (klik op een knop navigeert), selectiemodus (hover/klik selecteert in plaats van te bedienen en de rand blijft
+    /// staan), daarna weer bedienen. `STUDIO_TEST_PROJECT` = de probe-app (zie `real_inspect_flow`).
+    #[test]
+    #[ignore]
+    fn real_operate_and_select_mode() {
+        use crate::inspect::InputEvent;
+        let dir = std::path::PathBuf::from(std::env::var("STUDIO_TEST_PROJECT").expect("STUDIO_TEST_PROJECT"));
+        let flutter = proc::find("flutter").expect("flutter on PATH");
+        let last = Arc::new(Mutex::new(String::new()));
+        let l2 = last.clone();
+        let mgr = PreviewManager::new(Arc::new(move |n, v| {
+            if n == "preview-frame" {
+                *l2.lock().unwrap() = v["data"].as_str().unwrap_or("").chars().rev().take(4000).collect();
+            }
+        }));
+        mgr.start(&flutter, "p", &dir, "web").unwrap();
+        let end = Instant::now() + Duration::from_secs(280);
+        while Instant::now() < end && !(mgr.state().status == "running" && !last.lock().unwrap().is_empty()) {
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        let end = Instant::now() + Duration::from_secs(120);
+        while Instant::now() < end && mgr.inner.lock().unwrap().vm_ws.is_none() {
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        mgr.set_viewport(500, 644);
+        std::thread::sleep(Duration::from_secs(3));
+        let screens = vec![("HomeScreen".to_string(), "lib/home_screen.dart".to_string())];
+        let ev = |kind: &str, x: f64, y: f64| InputEvent { kind: kind.into(), x, y, dx: 0.0, dy: 0.0, buttons: 0, click_count: 1, key: None, text: None, modifiers: 0 };
+        let snapshot = || last.lock().unwrap().clone();
+
+        // 1. selectiemodus: de inspector van Flutter staat aan, hover tekent een rand (het beeld verandert), een klik selecteert en bedient niet
+        let mut on = Err(AppError::NotFound("x".into()));
+        for _ in 0..8 {
+            on = mgr.set_select_mode(true);
+            if on.is_ok() { break; }
+        }
+        on.unwrap();
+        std::thread::sleep(Duration::from_millis(600));
+        let before = snapshot();
+        mgr.input(&ev("move", 14.0, 27.5)).unwrap();
+        std::thread::sleep(Duration::from_millis(1200));
+        let hovered = snapshot() != before;
+        println!("hover in select mode changes the picture (the app draws its own outline): {hovered}");
+        let sel = mgr.select_box(&dir, [8.0, 24.0, 12.0, 7.0], &screens, true).unwrap();
+        let t = sel.targets.iter().find(|t| t.widget == "PrimaryButton").expect("a click selects the button");
+        assert_eq!(t.text.as_deref(), Some("Open list"));
+        std::thread::sleep(Duration::from_millis(800));
+        // de app is niet genavigeerd: dezelfde selectie opnieuw geeft weer de knop van het beginscherm
+        let again = mgr.select_box(&dir, [8.0, 24.0, 12.0, 7.0], &screens, true).unwrap();
+        assert!(again.targets.iter().any(|t| t.text.as_deref() == Some("Open list")), "selecting did not operate the app");
+
+        // 2. bedienen: een klik op "Open list" navigeert (het beeld verandert), toetsen en wiel geven geen fout
+        mgr.set_select_mode(false).unwrap();
+        std::thread::sleep(Duration::from_millis(800));
+        let before = snapshot();
+        mgr.input(&ev("down", 14.0, 27.5)).unwrap();
+        let editing = mgr.input(&ev("up", 14.0, 27.5)).unwrap();
+        assert!(!editing, "no text field is focused");
+        std::thread::sleep(Duration::from_millis(1500));
+        let navigated = snapshot() != before;
+        println!("clicking the button operates the app (picture changed): {navigated}");
+        assert!(navigated, "the click reached the app");
+        let mut wheel = ev("wheel", 50.0, 50.0);
+        wheel.dy = 120.0;
+        mgr.input(&wheel).unwrap();
+        let mut key = ev("key_down", 0.0, 0.0);
+        key.key = Some("ArrowDown".into());
+        mgr.input(&key).unwrap();
+        key.kind = "key_up".into();
+        mgr.input(&key).unwrap();
         mgr.stop();
     }
 

@@ -355,9 +355,16 @@ const ROUTE_TITLES: Record<string, string> = {
   "/profile": "Account",
   "/item/1": "Item 1",
 };
+// De demo-app is bedienbaar: een teller met knop, een tekstveld en een lijst die scrolt.
+const demo = { count: 7, text: "", scroll: 0, focus: false, selectMode: false };
+const DEMO_ITEMS = ["Anna 24", "Bram 19", "Cleo 15", "Daan 9", "Eva 0", "Fleur 5", "Gijs 3"];
 function mockFrameSvg(route: string): string {
   const title = ROUTE_TITLES[route] ?? route;
-  return `<svg xmlns='http://www.w3.org/2000/svg' width='360' height='740'><rect width='360' height='740' fill='white'/><rect width='360' height='56' fill='#4f46e5'/><text x='16' y='34' fill='white' font-family='sans-serif' font-size='18'>${title}</text><text x='180' y='170' font-size='72' text-anchor='middle' font-family='sans-serif'>7</text><rect x='140' y='200' width='80' height='36' rx='18' fill='#e0e7ff'/><text x='180' y='224' font-size='16' text-anchor='middle' font-family='sans-serif'>+1</text></svg>`;
+  const rows = DEMO_ITEMS.map(
+    (n, i) =>
+      `<text x='24' y='${372 + i * 44 - demo.scroll}' font-size='16' font-family='sans-serif'>${n}</text><line x1='16' x2='344' y1='${384 + i * 44 - demo.scroll}' y2='${384 + i * 44 - demo.scroll}' stroke='#e5e7eb'/>`,
+  ).join("");
+  return `<svg xmlns='http://www.w3.org/2000/svg' width='360' height='740'><rect width='360' height='740' fill='white'/><rect width='360' height='56' fill='#4f46e5'/><text x='16' y='34' fill='white' font-family='sans-serif' font-size='18'>${title}</text><text x='180' y='170' font-size='72' text-anchor='middle' font-family='sans-serif'>${demo.count}</text><rect x='140' y='200' width='80' height='36' rx='18' fill='#e0e7ff'/><text x='180' y='224' font-size='16' text-anchor='middle' font-family='sans-serif'>+1</text><rect x='20' y='270' width='320' height='40' rx='8' fill='white' stroke='${demo.focus ? "#4f46e5" : "#9ca3af"}' stroke-width='2'/><text x='30' y='296' font-size='16' font-family='sans-serif'>${demo.text.replace(/[<>&']/g, "") || "Name"}</text><clipPath id='c'><rect x='0' y='330' width='360' height='410'/></clipPath><g clip-path='url(#c)'>${rows}</g></svg>`;
 }
 const sendMockFrame = () =>
   emit("preview-frame", { data: btoa(mockFrameSvg(mockRoute)), mime: "image/svg+xml", width: 360, height: 740 });
@@ -1040,15 +1047,54 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
     case "preview_viewport":
     case "chat_set_selection":
       return;
+    case "preview_input": {
+      // Nagebootst bedienen: de demo-app reageert op klik, wiel en toetsen, behalve in selectiemodus.
+      const ev = args.event as { kind: string; x?: number; y?: number; dy?: number; key?: string; text?: string };
+      ((window as unknown as { __mockInput?: unknown[] }).__mockInput ??= []).push(ev);
+      if (demo.selectMode) return false;
+      const x = ev.x ?? 0;
+      const y = ev.y ?? 0;
+      if (ev.kind === "up") {
+        if (x > 38 && x < 62 && y > 26 && y < 33) demo.count++;
+        demo.focus = x > 5 && x < 95 && y > 36 && y < 42;
+        sendMockFrame();
+        return demo.focus;
+      }
+      if (ev.kind === "wheel") demo.scroll = Math.max(0, Math.min(200, demo.scroll + (ev.dy ?? 0)));
+      if (ev.kind === "key_down" && demo.focus && ev.key) {
+        if (ev.key.length === 1) demo.text += ev.key;
+        else if (ev.key === "Backspace") demo.text = demo.text.slice(0, -1);
+      }
+      if (ev.kind === "text" && demo.focus) demo.text += ev.text ?? "";
+      sendMockFrame();
+      return demo.focus;
+    }
+    case "preview_select_mode":
+      demo.selectMode = !!args.on;
+      ((window as unknown as { __mockSelectMode?: boolean }).__mockSelectMode = demo.selectMode);
+      return;
     case "preview_select": {
       // Nagebootst: bovenin de titel van de app, daaronder het getal en de knop.
       const y = (args.bbox as number[])[1] ?? 0;
+      const h = (args.bbox as number[])[3] ?? 0;
       const file = "lib/home_screen.dart";
+      if (!args.single && h > 16) {
+        await sleep(300);
+        const targets = [
+          { widget: "Text", text: String(demo.count), file, startLine: 24, endLine: 24, chain: [], viaShared: false },
+          { widget: "PrimaryButton", text: "+1", file, startLine: 30, endLine: 33, chain: [], viaShared: true },
+        ];
+        return {
+          selection: { screen: "HomeScreen", screenFile: file, bbox: args.bbox, targets },
+          prompt: `The user marked part of the live preview and wants ONLY that part changed.\n1. Text — ${file} lines 24–24\n2. PrimaryButton — ${file} lines 30–33`,
+        };
+      }
+      const cy = args.single ? y + h / 2 : y;
       const t =
-        y < 12
+        cy < 12
           ? { widget: "Text", text: "Friday Scores", file, startLine: 12, endLine: 12 }
-          : y < 30
-            ? { widget: "Text", text: "7", file, startLine: 24, endLine: 24 }
+          : cy < 26
+            ? { widget: "Text", text: String(demo.count), file, startLine: 24, endLine: 24 }
             : { widget: "PrimaryButton", text: "+1", file, startLine: 30, endLine: 33 };
       await sleep(400);
       const selection = {

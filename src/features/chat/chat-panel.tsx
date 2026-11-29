@@ -210,6 +210,7 @@ export function ChatPanel({
           )}
           <div className="bg-card focus-within:border-ring flex items-end gap-2 rounded-xl border p-2 transition-colors duration-[var(--dur)]">
             <textarea
+              data-chat-input
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => {
