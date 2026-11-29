@@ -1,17 +1,18 @@
 import 'package:flutter/material.dart';
 
-import '../../core/widgets/empty_state.dart';
+import '../../core/design/design.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('__APP_NAME__')),
-      body: const EmptyState(
-        icon: Icons.auto_awesome,
-        message: 'Your app starts here.\nTell Studio what it should do.',
+    return const AppPage(
+      title: '__APP_NAME__',
+      body: AppEmptyState(
+        icon: Icons.auto_awesome_outlined,
+        title: 'Your app starts here',
+        message: 'Tell Studio what it should do.',
       ),
     );
   }

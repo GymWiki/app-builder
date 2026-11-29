@@ -165,7 +165,11 @@
       "small": "Kleine telefoon",
       "medium": "Telefoon",
       "large": "Grote telefoon",
-      "tablet": "Tablet"
+      "tablet": "Tablet",
+      "landscape": "Telefoon, liggend",
+      "tabletLandscape": "Tablet, liggend",
+      "phone": "Telefoon",
+      "landscapeToggle": "Liggend"
     },
     "previewTheme": "Preview-thema",
     "panels": {
@@ -261,7 +265,7 @@
     "skipHint": "Je kunt de installatie later afronden via Instellingen, maar bouwen kan pas als alles klaar is.",
     "confirmInstall": {
       "title": "{{tool}} installeren?",
-      "body": "Studio voert dit commando uit in een terminal waar je live in meekijkt:",
+      "body": "Studio voert precies dit commando uit en laat de voortgang zien. Door “Commando uitvoeren” te kiezen ga je ook akkoord met de voorwaarden van het pakket en de bron:",
       "run": "Commando uitvoeren",
       "note": "Windows vraagt mogelijk om toestemming. Studio installeert nooit iets zonder het eerst te vragen."
     },
@@ -277,6 +281,11 @@
       "hint": "Er opent een browservenster waarin je zelf inlogt bij Claude. Vraagt het om een code, plak die dan in de terminal hieronder. Studio ziet je wachtwoord of token nooit.",
       "needsClaude": "Installeer eerst Claude Code, daarna kun je inloggen.",
       "waiting": "Wachten tot je bent ingelogd…"
+    },
+    "installState": {
+      "running": "Installeren…",
+      "ok": "Geïnstalleerd",
+      "failed": "Het lukte niet. Open de details."
     }
   },
   "tools": {
@@ -352,8 +361,7 @@
           "Kom terug en kies “Opnieuw controleren”."
         ],
         "licenses": [
-          "Kies “Licenties accepteren” en antwoord y op elke vraag in de terminal.",
-          "Kies “Opnieuw controleren”."
+          "Kies “Licenties accepteren” (na het vinkje). Studio doet de rest en controleert het voor je."
         ],
         "cmdline_tools": [
           "Open Android Studio, daarna Settings, Android SDK en het tabblad SDK Tools.",
@@ -368,7 +376,34 @@
           "Rond eerst de Flutter SDK-stap hierboven af."
         ]
       },
-      "acceptLicenses": "Licenties accepteren"
+      "acceptLicenses": "Licenties accepteren",
+      "license": {
+        "agree": "Ik ga akkoord met de Android SDK-voorwaarden.",
+        "terms": "Lees de voorwaarden",
+        "agreedBefore": "Je ging eerder akkoord met de Android SDK-voorwaarden. Studio accepteert de licenties voor je.",
+        "starting": "Starten…",
+        "progress": "Licentie {{accepted}} van {{total}} geaccepteerd",
+        "checking": "Alle licenties geaccepteerd. Controleren of alles werkt…",
+        "stop": "Stoppen",
+        "stalled": "Dit duurt langer dan normaal…",
+        "stalledHelp": "Er gebeurt al een tijdje niets. Studio zoekt de oorzaak.",
+        "allDone_one": "Klaar: {{count}} licentie geaccepteerd en gecontroleerd, in {{seconds}} seconden.",
+        "allDone_other": "Klaar: {{count}} licenties geaccepteerd en gecontroleerd, in {{seconds}} seconden.",
+        "alreadyDone": "De licenties waren al geaccepteerd. Alles klopt.",
+        "acceptedButDoctor": "De licenties zijn geaccepteerd, maar Flutter meldt nog een probleem met de Android-installatie. Open de technische details.",
+        "cancelled": "Gestopt. Er is niets veranderd.",
+        "failed": "De licenties konden nog niet worden geaccepteerd.",
+        "fixForMe": "Los dit voor mij op",
+        "retry": "Opnieuw proberen",
+        "problems": {
+          "java_missing": "Java is niet gevonden. Die zit bij Android Studio; installeer eerst Android Studio.",
+          "java_broken": "Java is gevonden maar start niet. Android Studio opnieuw installeren lost dit op.",
+          "sdk_missing": "De Android SDK is niet gevonden. Installeer Android Studio en open het één keer.",
+          "cmdline_tools_missing": "De Android command-line tools ontbreken. In Android Studio: Settings, Android SDK, SDK Tools, vink “Android SDK Command-line Tools” aan.",
+          "no_network": "De downloadserver van Google is niet bereikbaar. Controleer je internetverbinding of vpn.",
+          "flutter_missing": "Flutter is niet gevonden."
+        }
+      }
     },
     "claude": {
       "name": "Claude Code",
@@ -592,7 +627,9 @@
       "selection_exceeded": "Claude heeft ook iets buiten het gemarkeerde vak aangepast.",
       "engine_limit": "{{name}} heeft zijn limiet bereikt. De volgende opdracht gebruikt {{next}}.",
       "engine_limit_none": "{{name}} heeft zijn limiet bereikt. Er is nog geen andere AI klaar: voeg er een toe onder Instellingen, AI-verbindingen.",
-      "handover": "Overdracht van {{from}} naar {{to}} met een korte notitie."
+      "handover": "Overdracht van {{from}} naar {{to}} met een korte notitie.",
+      "ui_fixed": "Opgeruimd: {{detail}} plekken gebruiken nu de vormgeving van de app.",
+      "ui_issues": "{{detail}} plekken in je pagina's volgen de vormgeving van de app nog niet."
     }
   },
   "preview": {
@@ -782,7 +819,50 @@
       "defaultFont": "Standaard",
       "deviation": "Het thema is met de hand aangepast. Kies een kleur om het thema van Studio terug te zetten.",
       "pubGetFailed": "Voor het lettertype is een download nodig die niet lukte. Controleer je internet en kies het lettertype opnieuw.",
-      "saved": "Opgeslagen"
+      "saved": "Opgeslagen",
+      "uikit": {
+        "title": "UI-kit",
+        "help": "Kies een stijl voor de hele app. Alle pagina's blijven werken: alleen de bouwstenen en kleuren veranderen. Je kunt het direct ongedaan maken.",
+        "current": "In gebruik",
+        "undo": "Ongedaan maken",
+        "switched": "UI-kit gewijzigd",
+        "radius": "Afronding van hoeken",
+        "radiusHelp": "0 is scherp, 32 is heel rond.",
+        "ask": "Vraag om een andere UI",
+        "askHelp": "Beschrijf wat je wilt; de AI stelt drie stijlen voor (kleuren en een kit). Je pagina's blijven zoals ze zijn.",
+        "askPlaceholder": "Bijvoorbeeld: warmer en vriendelijker",
+        "askButton": "Toon 3 voorstellen",
+        "asking": "Stijlen bedenken…",
+        "none": "Deze keer geen voorstellen. Controleer of je AI is ingelogd en probeer opnieuw.",
+        "use": "Gebruik deze stijl",
+        "meta": "{{license}} · {{likes}} likes",
+        "metaOwn": "Studio-ontwerp · geen extra pakket",
+        "preview": "Voorbeeldscherm in deze kit",
+        "kits": {
+          "fresh": "Rustig en luchtig: zachte vlakken, subtiele randen. De standaard.",
+          "soft": "Extra ronde hoeken en vriendelijke vormen.",
+          "mono": "Plat en scherp, zonder schaduwen. Zakelijk en compact.",
+          "ios": "Echte iPhone-uitstraling met Cupertino-onderdelen.",
+          "shadcn_ui": "De populaire minimalistische webstijl, in Flutter.",
+          "forui": "Strakke, moderne onderdelen in een neutrale stijl.",
+          "fluent_ui": "Microsofts Fluent-stijl: ideaal voor desktop-apps.",
+          "getwidget": "Kleurrijke kant-en-klare onderdelen voor snelle apps.",
+          "shadcn_flutter": "Complete shadcn-set met veel onderdelen.",
+          "flex_color_scheme": "Verfijnd Material 3 met afgestemde kleuren en vlakken."
+        },
+        "kitNames": {
+          "fresh": "Studio Fresh",
+          "soft": "Studio Soft",
+          "mono": "Studio Mono",
+          "ios": "iPhone style",
+          "shadcn_ui": "shadcn/ui",
+          "forui": "Forui",
+          "fluent_ui": "Fluent (Windows)",
+          "getwidget": "GetWidget",
+          "shadcn_flutter": "shadcn (full)",
+          "flex_color_scheme": "FlexColorScheme"
+        }
+      }
     },
     "data": {
       "title": "Data en inloggen",
@@ -1940,5 +2020,176 @@
     "installing": "Downloaden en installeren…",
     "failed": "De update is niet gelukt. Controleer je internetverbinding en probeer het opnieuw.",
     "retry": "Opnieuw proberen"
+  },
+  "scope": {
+    "app": "Hele app",
+    "folderUse": "Alle pagina’s in “{{name}}” gebruiken",
+    "chipApp": "Hele app",
+    "chipFolder": "Map: {{name}} ({{count}} pagina’s)",
+    "chipPages": "{{count}} pagina’s",
+    "gridLabel": "Alle pagina’s in dit bereik",
+    "changed": "Aangepast",
+    "working": "Bezig met deze pagina",
+    "taskTitle": "Wijziging: {{scope}}",
+    "sharedStep": "Eerst de gedeelde onderdelen…",
+    "planStep": "Plannen en bouwen…",
+    "pageOf": "Pagina {{n}} van {{total}}",
+    "summary_one": "{{count}} pagina aangepast, {{shared}} gedeeld onderdeel.",
+    "summary_other": "{{count}} pagina’s aangepast, {{shared}} gedeeld onderdeel.",
+    "undone": "Alles is teruggezet zoals het was.",
+    "undo": "Terugdraaien",
+    "failedPages": "Niet gelukt: {{pages}}.",
+    "retryFailed": "Deze opnieuw proberen",
+    "suggestions": [
+      "Maak alle knoppen afgerond",
+      "Gebruik overal hetzelfde lettertype",
+      "Voeg een terug-knop toe op elke pagina"
+    ]
+  },
+  "onboarding": {
+    "title": "Maak je app",
+    "progress": "Stappen",
+    "next": "Volgende",
+    "build": "Bouw mijn app",
+    "restored": "Je eerdere concept is teruggezet.",
+    "startOver": "Opnieuw beginnen",
+    "toolchainBackground": "Android wordt op de achtergrond klaargezet. Je kunt gewoon doorgaan.",
+    "moveUp": "Omhoog",
+    "moveDown": "Omlaag",
+    "remove": "Verwijderen",
+    "steps": {
+      "idea": "Idee",
+      "features": "Functies",
+      "style": "Stijl",
+      "plan": "Plan"
+    },
+    "idea": {
+      "title": "Wat voor app wil je maken en voor wie?",
+      "help": "Beschrijf het in je eigen woorden. Een paar zinnen is genoeg; Studio vult de rest in.",
+      "placeholder": "Een scorebord voor onze vrijdagavond-bordspellen met vrienden…",
+      "surprise": "Verras me met standaardkeuzes",
+      "examplesLabel": "Een idee nodig?",
+      "quickLabel": "Snelstart",
+      "blank": "Begin liever met een lege app",
+      "examples": [
+        "Een loopschema voor mijn eerste 10 km",
+        "Een gedeelde boodschappenlijst voor het gezin",
+        "Een fooienoverzicht voor mijn horecapersoneel",
+        "Een klantenkaart voor mijn bakkerij"
+      ],
+      "quickNames": [
+        "Scorebord",
+        "Checklist",
+        "Tracker",
+        "Rekentool"
+      ],
+      "quickTexts": [
+        "Een scorebord om de score van spelletjes met vrienden bij te houden, met spelers en een seizoensranglijst.",
+        "Een checklist-app voor dagelijkse taken met categorieën en een voortgangsoverzicht.",
+        "Een gewoonte-tracker waarin ik elke dag iets noteer en een grafiek van mijn voortgang zie.",
+        "Een handige rekentool om een rekening te delen tussen vrienden, met fooi en afronden."
+      ]
+    },
+    "features": {
+      "title": "Wat moet je app kunnen?",
+      "help": "Dit denk ik dat je nodig hebt. Zet dingen uit, hernoem ze, voeg je eigen toe of schuif iets naar later.",
+      "loading": "Ik denk na over functies…",
+      "on": "“{{title}}” opnemen",
+      "name": "Naam van de functie",
+      "when": "Wanneer",
+      "now": "Nu",
+      "later": "Later",
+      "add": "Functie toevoegen",
+      "addPlaceholder": "Bijvoorbeeld: herinner me elke ochtend",
+      "unsupportedTitle": "“{{title}}” kan nog niet",
+      "unsupportedBody": "Studio kan dit op dit moment niet bouwen. Dit lukt wel: {{alternative}}",
+      "useAlternative": "Gebruik dit in plaats daarvan",
+      "dismiss": "Laat maar weg"
+    },
+    "style": {
+      "title": "Kies een stijl",
+      "help": "Eén klik is genoeg. Je kunt alles later nog aanpassen.",
+      "ownColor": "Je eigen hoofdkleur",
+      "optional": "Optioneel",
+      "cards": {
+        "calm": "Rustig",
+        "lively": "Levendig",
+        "sleek": "Strak"
+      },
+      "sampleOk": "Ok",
+      "sampleCancel": "Annuleer"
+    },
+    "plan": {
+      "loadingTitle": "Je plan wordt gemaakt…",
+      "loadingBody": "Dit duurt even. Studio bedenkt pagina’s, gegevens en de stijl.",
+      "title": "Dit is het plan",
+      "help": "Controleer het, pas aan wat je wilt en bouw dan. Niets is hier definitief.",
+      "fallback": "Ik kon geen uitgebreid plan maken, dus dit is een eenvoudige start. Je kunt pagina’s en functies toevoegen.",
+      "issues": "Dit plan heeft nog problemen:",
+      "name": "Naam van de app",
+      "pages": "Pagina’s",
+      "navigation": "Navigatie",
+      "nav": {
+        "tabs": "Tabbladen",
+        "menu": "Menu",
+        "single": "Eén pagina"
+      },
+      "pageName": "Naam van de pagina",
+      "purpose": "Waar deze pagina voor dient",
+      "purposePlaceholder": "Waar is deze pagina voor?",
+      "removePage": "{{name}} verwijderen",
+      "addPage": "Pagina toevoegen",
+      "addPagePlaceholder": "Naam van de nieuwe pagina",
+      "data": "Wat wordt bewaard",
+      "dataList": "Bewaard op de telefoon: {{models}}.",
+      "dataNone": "Er wordt niets bijzonders bewaard.",
+      "connections": "Koppelingen",
+      "connectionsDefault": "Standaard: alles wordt op de telefoon bewaard, geen account, geen internet nodig. Zet deze alleen aan als je ze nodig hebt.",
+      "signIn": "Inloggen met een account",
+      "signInHelp": "Mensen loggen in met e-mail. Nodig als verschillende mensen andere gegevens moeten zien.",
+      "sync": "Synchroniseren tussen toestellen",
+      "syncHelp": "Gegevens staan ook online (Supabase) zodat meerdere telefoons hetzelfde tonen. De database stel je later in.",
+      "assumptions": "Aannames",
+      "assumption": "Aanname",
+      "addAssumption": "Aanname toevoegen",
+      "addAssumptionPlaceholder": "Bijvoorbeeld: alleen voor volwassenen"
+    }
+  },
+  "build": {
+    "title": "Je app wordt gebouwd",
+    "starting": "Bezig met starten…",
+    "phase": {
+      "scaffold": "Je app wordt klaargezet…",
+      "core": "De basis wordt gebouwd…",
+      "pages": "Pagina {{n}} van {{total}} wordt gebouwd",
+      "integrate": "Controleren of alles werkt…"
+    },
+    "done": "Je app is klaar!",
+    "partial": "Je app is klaar, op een paar pagina’s na.",
+    "cancelled": "Gestopt. Alles wat klaar was blijft bewaard.",
+    "eta": "Nog ongeveer {{minutes}} min (een schatting uit de pagina’s die al klaar zijn)",
+    "etaUnknown": "Studio schat de tijd in…",
+    "parallel_one": "{{count}} pagina tegelijk",
+    "parallel_other": "{{count}} pagina’s tegelijk",
+    "pages": "Pagina’s",
+    "lookAround": "Kijk rond in je app",
+    "building": "Wordt gebouwd",
+    "ready": "Klaar",
+    "problem": "Heeft aandacht nodig",
+    "waiting": "Wacht",
+    "status": {
+      "waiting": "Wacht",
+      "building": "Bouwen…",
+      "done": "Klaar",
+      "failed": "Niet af",
+      "attention": "Even naar kijken"
+    },
+    "cancel": "Stop met bouwen",
+    "notReady": "Nog niet klaar: {{pages}}.",
+    "retry": "Deze opnieuw proberen",
+    "open": "Open mijn app",
+    "tip": "Tip: kies een pagina in de lijst om alleen die pagina aan te passen, of kies “Hele app” om alles tegelijk te veranderen.",
+    "banner": "Je app wordt nog gebouwd: pagina {{n}} van {{total}}.",
+    "bannerLink": "Bekijk de voortgang"
   }
 }

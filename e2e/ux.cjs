@@ -25,7 +25,7 @@ const ok = (c, m) => {
   ok(actions <= 1, "changing the color takes one action");
   // lettertype en stijl: ook één handeling, geen chat
   await act(() => p.getByRole("radio", { name: "Lora" }).click());
-  await act(() => p.getByRole("radio", { name: "Minimal" }).click());
+  await act(() => p.getByRole("radio", { name: /Studio Mono/ }).click());
   ok(actions <= 3, "color + font + look take three actions in total");
   ok(
     (await p.getByRole("button", { name: /Let Claude|Connect the theme|Ask Claude/ }).count()) === 0,

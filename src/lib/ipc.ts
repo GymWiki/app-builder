@@ -35,7 +35,8 @@ import type {
   TemplateId,
   ToolStatus,
 } from "./types";
-import type { Purpose } from "./types";
+import type { Blueprint } from "./blueprint";
+import type { BuildProgress, Purpose } from "./types";
 import type { IntegrationOverview, IntegrationStatus, Leak, TestOutcome } from "./integrations";
 
 export const inTauri = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -67,6 +68,18 @@ export async function onEvent<T>(name: string, cb: (payload: T) => void): Promis
   return listen<T>(name, (e) => cb(e.payload));
 }
 
+export type UiKit = {
+  id: string;
+  name: string;
+  package: string | null;
+  version: string | null;
+  license: string;
+  likes: number | null;
+  family: string;
+  needs: string[];
+};
+export type UiProposal = { name: string; note: string; seed: string; radius: number; font: string; kit: string };
+
 export const api = {
   appInfo: () => call<AppInfo>("app_info"),
   settingsGet: () => call<Settings>("settings_get"),
@@ -79,6 +92,11 @@ export const api = {
   installPlan: (component: string) => call<InstallPlan | null>("install_plan", { component }),
 
   ptyOpenClaudeLogin: () => call<string>("pty_open_claude_login"),
+  androidLicensesStatus: () => call<{ consent: boolean }>("android_licenses_status"),
+  androidLicensesAccept: (agree: boolean, alternative: boolean) =>
+    call<void>("android_licenses_accept", { agree, alternative }),
+  androidLicensesCancel: () => call<void>("android_licenses_cancel"),
+  installRun: (component: string) => call<void>("install_run", { component }),
   ptyOpenInstall: (component: string) => call<string>("pty_open_install", { component }),
   ptyBacklog: (id: string) => call<{ data: string; end: number }>("pty_backlog", { id }),
   ptyWrite: (id: string, data: string) => call<void>("pty_write", { id, data }),
@@ -132,15 +150,17 @@ export const api = {
   previewReload: () => call<void>("preview_reload"),
   previewDevices: () => call<Device[]>("preview_devices"),
 
-  themeGet: (projectId: string) => call<{ managed: boolean; seedColor: string | null; font: string | null; kit: string | null; deviation: boolean }>(
+  themeGet: (projectId: string) => call<{ managed: boolean; seedColor: string | null; font: string | null; kit: string | null; deviation: boolean; designLayer?: boolean; uiKit?: string; radius?: number }>(
       "theme_get",
       { projectId },
     ),
-  themeApply: (projectId: string, patch: { seedColor?: string; font?: string; kit?: string }) =>
+  themeApply: (projectId: string, patch: { seedColor?: string; font?: string; kit?: string; uiKit?: string; radius?: number }) =>
     call<{ changed: { area: string; file: string }[]; needsPubGet: boolean; wired: boolean; notes: string[]; pubGetFailed: boolean }>(
       "theme_apply",
       { projectId, patch },
     ),
+  uiKitsList: () => call<UiKit[]>("ui_kits_list"),
+  uiPropose: (projectId: string, wish: string) => call<UiProposal[]>("ui_propose", { projectId, wish }),
   dataApply: (projectId: string) =>
     call<{
       changed: { area: string; file: string }[];
@@ -151,6 +171,27 @@ export const api = {
     }>("data_apply", { projectId }),
   assetsSplashApply: (projectId: string, color: string, useLogo: boolean) =>
     call<{ written: string[]; warnings: string[] }>("assets_splash_apply", { projectId, color, useLogo }),
+  onboardingFeatures: (description: string, language: string) =>
+    call<{ features: { title: string; capability: string }[]; unsupported: { id: string; title: string; alternative: string }[]; ai: boolean }>(
+      "onboarding_features",
+      { description, language },
+    ),
+  onboardingStyles: (description: string) =>
+    call<{ id: string; seed: string; font: string; kit: string }[]>("onboarding_styles", { description }),
+  onboardingPlan: (description: string, features: string[], cardId: string, seed: string | null, language: string) =>
+    call<{ blueprint: Blueprint; fallback: boolean; issues: string[]; nameSuggestions: string[] }>("onboarding_plan", {
+      description,
+      features,
+      cardId,
+      seed,
+      language,
+    }),
+  onboardingDraftGet: () => call<string | null>("onboarding_draft_get"),
+  onboardingDraftSet: (draft: string | null) => call<void>("onboarding_draft_set", { draft }),
+  onboardingBuild: (blueprint: Blueprint) => call<Project>("onboarding_build", { blueprint }),
+  onboardingCancel: (projectId: string) => call<void>("onboarding_cancel", { projectId }),
+  onboardingStatus: (projectId: string) => call<BuildProgress | null>("onboarding_status", { projectId }),
+  onboardingRetry: (projectId: string, pages: string[]) => call<void>("onboarding_retry", { projectId, pages }),
   uxSummary: () =>
     call<{ flows: Record<string, Record<string, number>>; avgTokensPerAiRun: number; estimatedTokensSaved: number }>(
       "ux_summary",
@@ -176,7 +217,7 @@ export const api = {
 
   snapshotsList: (projectId: string) => call<Snapshot[]>("snapshots_list", { projectId }),
   snapshotCreate: (projectId: string, label: string) =>
-    call<{ created: boolean }>("snapshot_create", { projectId, label }),
+    call<{ created: boolean; commit: string }>("snapshot_create", { projectId, label }),
   snapshotRestore: (projectId: string, commit: string) =>
     call<{ restored: boolean }>("snapshot_restore", { projectId, commit }),
   changelogDraft: (projectId: string) => call<string[]>("changelog_draft", { projectId }),

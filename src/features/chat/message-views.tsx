@@ -172,7 +172,7 @@ export function StatusLine({ item }: { item: Extract<Item, { kind: "status" }> }
   return (
     <p role="status" className="text-muted-foreground t-small flex items-center justify-center gap-1.5">
       <Icon className={cn("size-3.5", Icon === Loader2 && "animate-spin")} aria-hidden />
-      {t(`chat.status.${code}`, { screen: name })}
+      {t(`chat.status.${code}`, { screen: name, detail: item.detail ?? "" })}
       {dev && item.code === "scope" && level ? <span className="font-mono"> · {level}</span> : null}
     </p>
   );

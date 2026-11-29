@@ -28,7 +28,7 @@ pub struct AppState {
     pub jobs: std::sync::Mutex<std::collections::HashSet<String>>,
 }
 
-const SETTING_KEYS: [&str; 6] = ["projects_dir", "setup_completed", "org", "dev_mode", "model_override", "contact_email"];
+const SETTING_KEYS: [&str; 7] = ["projects_dir", "setup_completed", "org", "dev_mode", "model_override", "contact_email", "build_parallel"];
 const DEFAULT_ORG: &str = "com.example";
 
 fn default_projects_dir(app: &AppHandle) -> PathBuf {
@@ -129,17 +129,29 @@ pub fn log_event(level: String, message: String) {
 
 #[tauri::command]
 pub async fn check_git() -> AppResult<ToolStatus> {
-    blocking(|| Ok(toolchain::check_git())).await
+    blocking(|| {
+        crate::licenses::refresh_process_env();
+        Ok(toolchain::check_git())
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn check_claude() -> AppResult<ToolStatus> {
-    blocking(|| Ok(toolchain::check_claude())).await
+    blocking(|| {
+        crate::licenses::refresh_process_env();
+        Ok(toolchain::check_claude())
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn check_flutter() -> AppResult<FlutterCheck> {
-    blocking(|| Ok(toolchain::check_flutter())).await
+    blocking(|| {
+        crate::licenses::refresh_process_env();
+        Ok(toolchain::check_flutter())
+    })
+    .await
 }
 
 /// Alleen een boolean: is de gebruiker ingelogd? Tokens worden nooit gelezen.
@@ -168,6 +180,280 @@ pub fn pty_open_install(app: AppHandle, state: State<'_, AppState>, component: S
         .ok_or_else(|| AppError::Invalid(format!("no guided install for {component}")))?;
     let program = proc::find(&plan.program).ok_or_else(|| AppError::ToolMissing(plan.program.clone()))?;
     state.pty.spawn(&app, &program, &plan.args, None)
+}
+
+// ───────────── onboarding van een nieuwe app (fase 14) ─────────────
+
+static BUILDS: std::sync::Mutex<Option<std::collections::HashMap<String, (Arc<crate::appbuild::BuildHandle>, serde_json::Value)>>> = std::sync::Mutex::new(None);
+
+fn builds<R>(f: impl FnOnce(&mut std::collections::HashMap<String, (Arc<crate::appbuild::BuildHandle>, serde_json::Value)>) -> R) -> R {
+    let mut g = BUILDS.lock().unwrap_or_else(|e| e.into_inner());
+    f(g.get_or_insert_with(Default::default))
+}
+
+/// Functies voorstellen uit de beschrijving (de AI), plus wat Studio daarvan niet kan met een haalbaar alternatief.
+#[tauri::command]
+pub async fn onboarding_features(state: State<'_, AppState>, description: String, language: String) -> AppResult<serde_json::Value> {
+    let (chat, ctx) = (state.chat.clone(), state.chat_ctx.clone());
+    blocking(move || {
+        let caps = crate::blueprint::capabilities();
+        let text = chat.ask_text(&ctx, &crate::onboarding::features_prompt(&description, &caps, &language), crate::chat::StepTier::Light, std::time::Duration::from_secs(90));
+        let ai = text.as_deref().map(|t| crate::onboarding::parse_features(t, &caps)).filter(|f| !f.is_empty());
+        let used_ai = ai.is_some();
+        let unsupported: Vec<serde_json::Value> = crate::blueprint::unsupported_in(&description, &caps).into_iter().map(|(id, title, alt)| serde_json::json!({ "id": id, "title": title, "alternative": alt })).collect();
+        Ok(serde_json::json!({ "features": ai.unwrap_or_else(|| crate::onboarding::default_features(&language)), "unsupported": unsupported, "ai": used_ai }))
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn onboarding_styles(description: String) -> Vec<crate::onboarding::StyleCard> {
+    crate::onboarding::style_cards(&description)
+}
+
+/// Het plan (blueprint) uit beschrijving, functies en stijl. Eén aanroep met een sterk model, één herstelronde; zonder antwoord een eenvoudige terugval.
+#[tauri::command]
+pub async fn onboarding_plan(state: State<'_, AppState>, description: String, features: Vec<String>, card_id: String, seed: Option<String>, language: String) -> AppResult<serde_json::Value> {
+    let (chat, ctx) = (state.chat.clone(), state.chat_ctx.clone());
+    blocking(move || {
+        let cards = crate::onboarding::style_cards(&description);
+        let card = cards.iter().find(|c| c.id == card_id).cloned().unwrap_or_else(|| cards[0].clone());
+        let mut ask = |q: &str| chat.ask_text(&ctx, q, crate::chat::StepTier::Strong, std::time::Duration::from_secs(240));
+        let (mut bp, fallback, issues) = crate::onboarding::make_plan(&mut ask, &description, &features, &card, &language);
+        crate::onboarding::apply_style(&mut bp, &card, seed.as_deref());
+        bp.app.description = description.chars().take(4000).collect();
+        // Een paar naamsuggesties (klein model); zonder antwoord blijft de gekozen naam gewoon staan.
+        let names_q = format!("Suggest 3 short, friendly app names (at most 20 characters, in the language \"{language}\") for this app. Answer with ONLY a JSON array of 3 strings.\nApp: {description}");
+        let names: Vec<String> = chat
+            .ask_text(&ctx, &names_q, crate::chat::StepTier::Light, std::time::Duration::from_secs(60))
+            .and_then(|t| crate::onboarding::extract_array(&t).and_then(|a| serde_json::from_str::<Vec<String>>(a).ok()))
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|n| !n.trim().is_empty() && n.chars().count() <= 30)
+            .take(3)
+            .collect();
+        Ok(serde_json::json!({ "blueprint": bp, "fallback": fallback, "issues": issues, "nameSuggestions": names }))
+    })
+    .await
+}
+
+/// Een onderbroken onboarding hervatten zonder dataverlies: het concept staat lokaal (geen geheimen).
+#[tauri::command]
+pub fn onboarding_draft_get(state: State<'_, AppState>) -> AppResult<Option<String>> {
+    state.db.setting_get("onboarding_draft")
+}
+
+#[tauri::command]
+pub fn onboarding_draft_set(state: State<'_, AppState>, draft: Option<String>) -> AppResult<()> {
+    match draft.filter(|d| !d.is_empty()) {
+        Some(d) if d.len() <= 200_000 => state.db.setting_set("onboarding_draft", &d),
+        Some(_) => Err(AppError::Invalid("draft is too large".into())),
+        None => state.db.setting_set("onboarding_draft", ""),
+    }
+}
+
+/// "Bouw mijn app": project maken, deterministisch scaffolden en daarna de AI-bouw op de achtergrond starten (meerdere pagina's tegelijk).
+#[tauri::command]
+pub async fn onboarding_build(app: AppHandle, state: State<'_, AppState>, blueprint: crate::blueprint::Blueprint) -> AppResult<Project> {
+    let issues = crate::blueprint::validate(&blueprint, &crate::blueprint::capabilities());
+    if !issues.is_empty() {
+        return Err(AppError::Invalid(format!("the plan is not valid: {}", issues.join("; "))));
+    }
+    let flutter = proc::find("flutter").ok_or_else(|| AppError::ToolMissing("flutter".into()))?;
+    let git = proc::find("git").ok_or_else(|| AppError::ToolMissing("git".into()))?;
+    let dir = projects_dir(&app, &state)?;
+    let org = state.db.setting_get("org")?.unwrap_or_else(|| DEFAULT_ORG.into());
+    let req = CreateRequest { name: blueprint.app.name.clone(), template: "blank".into(), description: blueprint.app.purpose.clone(), org };
+    let (app2, handle) = (app.clone(), app.clone());
+    let bp = blueprint.clone();
+    let project = blocking(move || {
+        let state = handle.state::<AppState>();
+        let tools = Tools { flutter: flutter.clone(), git };
+        let p = projects::create_project(&state.db, &tools, &dir, &req, &|step| {
+            let _ = app2.emit("project-create-progress", Progress { step: step.into() });
+        })?;
+        let pdir = PathBuf::from(&p.path);
+        let rep = crate::scaffold::scaffold(&pdir, &bp)?;
+        // Een eigen logo (optioneel): alle iconformaten uit die ene afbeelding.
+        if let Some(logo) = bp.style.logo.as_deref().filter(|l| !l.is_empty()) {
+            let _ = crate::assets::generate_icons(&pdir, std::path::Path::new(logo));
+        }
+        if rep.needs_pub_get {
+            let _ = proc::run(&flutter, &["pub", "get"], Some(&pdir), std::time::Duration::from_secs(300));
+        }
+        // Eén keer invullen: wat de gebruiker hier beschreef gaat naar de winkelvermelding en de vragenlijst.
+        let mut meta = crate::meta::load(&pdir).unwrap_or_default();
+        crate::preflight::fix_listing(&mut meta, &bp.app.name, &bp.app.purpose, "");
+        if meta.listing.full_description.is_empty() {
+            meta.listing.full_description = crate::preflight::shorten(&bp.app.description, 4000);
+        }
+        meta.questionnaire.has_accounts = Some(!bp.integrations.auth.is_empty());
+        meta.questionnaire.in_app_purchases = Some(bp.integrations.purchases);
+        meta.data.provider = bp.integrations.storage.clone();
+        meta.data.auth_methods = bp.integrations.auth.clone();
+        let _ = crate::meta::save(&pdir, &meta);
+        let _ = state.db.ux_record(Some(&p.id), "onboarding", "deterministic");
+        Ok(p)
+    })
+    .await?;
+    spawn_profile(&app, &project.id, PathBuf::from(&project.path), false);
+    start_build(&app, &project.id, blueprint, None);
+    Ok(project)
+}
+
+fn start_build(app: &AppHandle, project_id: &str, bp: crate::blueprint::Blueprint, only: Option<Vec<String>>) {
+    let handle = Arc::new(crate::appbuild::BuildHandle::default());
+    builds(|b| b.insert(project_id.to_string(), (handle.clone(), serde_json::Value::Null)));
+    let (app, id) = (app.clone(), project_id.to_string());
+    std::thread::spawn(move || {
+        let st = app.state::<AppState>();
+        let parallel = crate::appbuild::parallel_from(st.db.setting_get("build_parallel").ok().flatten().as_deref());
+        let language = st.db.setting_get("language").ok().flatten().unwrap_or_else(|| bp.app.language.clone());
+        let (a2, id2) = (app.clone(), id.clone());
+        let emit = move |p: crate::appbuild::Progress| {
+            let v = serde_json::to_value(&p).unwrap_or_default();
+            builds(|b| {
+                if let Some(e) = b.get_mut(&id2) {
+                    e.1 = v.clone();
+                }
+            });
+            let _ = a2.emit("build-progress", serde_json::json!({ "projectId": id2, "progress": v }));
+        };
+        let report = crate::appbuild::run(&st.chat, &st.chat_ctx, &id, &bp, parallel, &language, &handle, only.as_deref(), &emit);
+        let _ = st.db.ux_record(Some(&id), "onboarding", "setting_done");
+        let _ = app.emit("build-done", serde_json::json!({ "projectId": id, "report": report }));
+        builds(|b| b.remove(&id));
+    });
+}
+
+#[tauri::command]
+pub fn onboarding_cancel(project_id: String) {
+    if let Some(h) = builds(|b| b.get(&project_id).map(|e| e.0.clone())) {
+        h.cancel();
+    }
+}
+
+/// De voortgang van een lopende bouw (voor een UI die later verschijnt).
+#[tauri::command]
+pub fn onboarding_status(project_id: String) -> Option<serde_json::Value> {
+    builds(|b| b.get(&project_id).map(|e| e.1.clone())).filter(|v| !v.is_null())
+}
+
+/// Mislukte of niet-klare pagina's apart opnieuw laten maken.
+#[tauri::command]
+pub fn onboarding_retry(app: AppHandle, state: State<'_, AppState>, project_id: String, pages: Vec<String>) -> AppResult<()> {
+    let (_, dir) = project_and_dir(&state, &project_id)?;
+    if builds(|b| b.contains_key(&project_id)) {
+        return Err(AppError::Invalid("the app is still being built".into()));
+    }
+    let bp: crate::blueprint::Blueprint = serde_json::from_str(&std::fs::read_to_string(dir.join("studio/blueprint.json"))?)?;
+    start_build(&app, &project_id, bp, Some(pages));
+    Ok(())
+}
+
+// ───────────── Android-licenties en installaties zonder terminal ─────────────
+
+static LICENSE_RUN: std::sync::Mutex<Option<std::sync::Arc<std::sync::atomic::AtomicBool>>> = std::sync::Mutex::new(None);
+
+/// Heeft de gebruiker al toestemming gegeven voor de Android SDK-voorwaarden? (Eén keer is genoeg.)
+#[tauri::command]
+pub fn android_licenses_status(state: State<'_, AppState>) -> AppResult<serde_json::Value> {
+    let consent = state.db.setting_get("android_license_consent")?.as_deref() == Some("true");
+    Ok(serde_json::json!({ "consent": consent }))
+}
+
+/// Accepteert de Android-licenties: `sdkmanager --licenses` (of `flutter doctor --android-licenses` bij `alternative`) als subproces met pipes,
+/// vragen worden herkend en met `y` beantwoord. **Alleen met toestemming** (`agree`, of eerder gegeven en onthouden). Voortgang via `license-progress`,
+/// de uitkomst (met automatische `flutter doctor`-controle en diagnose) via `license-done`.
+#[tauri::command]
+pub fn android_licenses_accept(app: AppHandle, state: State<'_, AppState>, agree: bool, alternative: bool) -> AppResult<()> {
+    let stored = state.db.setting_get("android_license_consent")?.as_deref() == Some("true");
+    if !agree && !stored {
+        return Err(AppError::Invalid("the Android SDK terms must be accepted by the user first".into()));
+    }
+    if agree && !stored {
+        state.db.setting_set("android_license_consent", "true")?;
+    }
+    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    {
+        let mut g = LICENSE_RUN.lock().unwrap_or_else(|e| e.into_inner());
+        if g.is_some() {
+            return Err(AppError::Invalid("licenses are already being accepted".into()));
+        }
+        *g = Some(cancel.clone());
+    }
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        let env = crate::licenses::system_env();
+        let started = std::time::Instant::now();
+        let h2 = handle.clone();
+        let emit_progress = move |p: crate::licenses::Progress| {
+            let _ = h2.emit("license-progress", p);
+        };
+        let (result, problems) = match crate::licenses::prepare(env.clone(), alternative) {
+            Ok(prep) => {
+                let r = crate::licenses::run(&prep, &crate::licenses::RunOpts::default(), &cancel, &emit_progress);
+                let problems = if r.ok || r.cancelled { vec![] } else { crate::licenses::diagnose(&env, true) };
+                (Some(r), problems)
+            }
+            Err(p) => (None, p),
+        };
+        // Controle na afloop, automatisch: `flutter doctor` bevestigt dat de licenties echt geaccepteerd zijn.
+        let ok = result.as_ref().is_some_and(|r| r.ok);
+        let check = if ok {
+            crate::licenses::refresh_process_env();
+            Some(toolchain::check_flutter())
+        } else {
+            None
+        };
+        let confirmed = check.as_ref().is_some_and(|c| c.android.state == "ok");
+        if let Some(state) = handle.try_state::<AppState>() {
+            let _ = state.db.ux_record(None, "setup", if ok { "deterministic" } else { "click" });
+        }
+        let _ = handle.emit(
+            "license-done",
+            serde_json::json!({
+                "result": result,
+                "problems": problems,
+                "check": check,
+                "confirmed": confirmed,
+                "seconds": started.elapsed().as_secs(),
+                "alternative": alternative,
+            }),
+        );
+        *LICENSE_RUN.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    });
+    Ok(())
+}
+
+/// Breekt het accepteren af (de gebruiker koos "Stoppen").
+#[tauri::command]
+pub fn android_licenses_cancel() {
+    if let Some(c) = LICENSE_RUN.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        c.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// Voert een vast installatieplan (git, claude) uit zonder terminal en geeft de voortgang door als `install-line`/`install-done`.
+/// De UI vraagt vooraf bevestiging van precies dit commando.
+#[tauri::command]
+pub fn install_run(app: AppHandle, component: String) -> AppResult<()> {
+    let plan = install::install_plan(&component, std::env::consts::OS).ok_or_else(|| AppError::Invalid(format!("no guided install for {component}")))?;
+    let env = crate::licenses::system_env();
+    let path = env.get("PATH").cloned();
+    let program = which::which_in(&plan.program, path.as_deref(), std::env::current_dir().unwrap_or_default()).map_err(|_| AppError::ToolMissing(plan.program.clone()))?;
+    std::thread::spawn(move || {
+        let h = app.clone();
+        let c = component.clone();
+        let (code, log) = install::run_streaming(&program, &plan.args, &env, std::time::Duration::from_secs(900), &move |l| {
+            let _ = h.emit("install-line", serde_json::json!({ "component": c, "line": l }));
+        });
+        crate::licenses::refresh_process_env();
+        // winget meldt 0 bij gelukt; "al geïnstalleerd/geen update" geeft een eigen code die we ook als gelukt zien.
+        let ok = matches!(code, Some(0) | Some(-1978335189));
+        let _ = app.emit("install-done", serde_json::json!({ "component": component, "ok": ok, "exit": code, "log": log }));
+    });
+    Ok(())
 }
 
 /// Uitvoer die een sessie al heeft geproduceerd (voor een terminal die later verschijnt).
@@ -567,6 +853,9 @@ pub fn theme_get(state: State<'_, AppState>, project_id: String) -> AppResult<se
     let cfg = crate::config::load(&dir);
     v["font"] = serde_json::json!(cfg.theme.font);
     v["kit"] = serde_json::json!(cfg.theme.kit);
+    v["designLayer"] = serde_json::json!(crate::design::is_design_project(&dir));
+    v["uiKit"] = serde_json::json!(cfg.theme.ui_kit.clone().unwrap_or_else(|| crate::design::DEFAULT_KIT.into()));
+    v["radius"] = serde_json::json!(cfg.theme.radius.unwrap_or(crate::design::DEFAULT_RADIUS));
     // Is er iets met de hand veranderd? (de UI zegt dat dan kort en past het stil terug)
     v["deviation"] = serde_json::json!(cfg.theme.seed.is_some() && crate::config::plan(&dir, &cfg).iter().any(|c| c.area == "theme"));
     Ok(v)
@@ -585,6 +874,43 @@ pub struct ThemePatch {
     /// `Some("")` = terug naar de standaard.
     pub font: Option<String>,
     pub kit: Option<String>,
+    pub ui_kit: Option<String>,
+    pub radius: Option<u32>,
+}
+
+/// De tien UI-kits van de Thema-pagina (manifest `templates/design/kits.json`).
+#[tauri::command]
+pub fn ui_kits_list() -> Vec<crate::design::KitInfo> {
+    crate::design::kits()
+}
+
+/// UI-controles: scannen en eenvoudige afwijkingen herstellen; met `with_tests` ook de Flutter-test (contrast, overflow op 3 formaten, tekstschaal 1,5).
+#[tauri::command]
+pub async fn ui_check(state: State<'_, AppState>, project_id: String, with_tests: bool) -> AppResult<crate::uicheck::FullReport> {
+    let (p, dir) = project_and_dir(&state, &project_id)?;
+    let db = state.db.clone();
+    blocking(move || {
+        let before = crate::uicheck::scan(&dir);
+        if !before.findings.is_empty() {
+            let _ = crate::studio_tools::create_snapshot(&db, &p, "Before tidying up the look", "auto");
+        }
+        let flutter = proc::find("flutter");
+        Ok(crate::uicheck::run_full(&dir, flutter.as_deref(), with_tests))
+    })
+    .await
+}
+
+/// "Vraag om een andere UI": de AI stelt 2–3 stijlen voor als tokens + kit (geen paginawijzigingen). Zonder AI: een lege lijst.
+#[tauri::command]
+pub async fn ui_propose(state: State<'_, AppState>, project_id: String, wish: String) -> AppResult<Vec<crate::design::Proposal>> {
+    let (_, dir) = project_and_dir(&state, &project_id)?;
+    let (chat, ctx) = (state.chat.clone(), state.chat_ctx.clone());
+    blocking(move || {
+        let cfg = crate::config::load(&dir);
+        let text = chat.ask_text(&ctx, &crate::design::proposals_prompt(&wish, &cfg.theme), crate::chat::StepTier::Light, std::time::Duration::from_secs(90));
+        Ok(text.as_deref().map(crate::design::parse_proposals).unwrap_or_default())
+    })
+    .await
 }
 
 /// Thema-instellingen opslaan en meteen toepassen (deterministisch, geen AI): kleur, lettertype, stijl en koppeling aan de app.
@@ -605,9 +931,32 @@ pub async fn theme_apply(state: State<'_, AppState>, project_id: String, patch: 
         if let Some(k) = patch.kit {
             cfg.theme.kit = Some(k).filter(|x| !x.is_empty() && x != "material");
         }
+        if let Some(k) = patch.ui_kit {
+            cfg.theme.ui_kit = Some(k).filter(|x| !x.is_empty());
+        }
+        if let Some(r) = patch.radius {
+            cfg.theme.radius = Some(r);
+        }
         crate::config::validate(&cfg)?;
         if !crate::config::plan(&dir, &cfg).is_empty() {
             let _ = crate::studio_tools::create_snapshot(&db, &p, "Before changing the theme", "auto");
+        }
+        // Een kit met een eigen pakket: eerst het pakket (anders compileert de nieuwe adapter niet), dan de adapter.
+        if crate::design::is_design_project(&dir) {
+            let missing = crate::design::missing_packages(&dir, cfg.theme.ui_kit.as_deref().unwrap_or(crate::design::DEFAULT_KIT));
+            if !missing.is_empty() {
+                let ok = match proc::find("flutter") {
+                    Some(f) => {
+                        let mut args: Vec<&str> = vec!["pub", "add"];
+                        args.extend(missing.iter().map(String::as_str));
+                        proc::run(&f, &args, Some(&dir), std::time::Duration::from_secs(240)).map(|o| o.status == Some(0)).unwrap_or(false)
+                    }
+                    None => false,
+                };
+                if !ok {
+                    return Err(AppError::Invalid("the ui kit package could not be installed".into()));
+                }
+            }
         }
         let rep = crate::config::apply(&dir, &cfg)?;
         let mut pub_get_failed = false;
@@ -703,6 +1052,14 @@ pub fn ux_event(state: State<'_, AppState>, project_id: Option<String>, flow: St
 #[tauri::command]
 pub fn screens_graph(state: State<'_, AppState>, project_id: String) -> AppResult<crate::screens::ScreenGraph> {
     let (_, dir) = project_and_dir(&state, &project_id)?;
+    let g = screens_graph_inner(&dir)?;
+    // De blueprint blijft gelijk met de echte pagina's (een pagina die later is toegevoegd of verdwenen is).
+    crate::scaffold::sync_blueprint(&dir, &g.nodes.iter().map(|n| (n.class.clone(), n.route.clone())).collect::<Vec<_>>());
+    Ok(g)
+}
+
+fn screens_graph_inner(dir: &std::path::Path) -> AppResult<crate::screens::ScreenGraph> {
+    let dir = dir.to_path_buf();
     crate::screens::screen_graph(&dir)
 }
 

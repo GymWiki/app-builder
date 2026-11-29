@@ -56,7 +56,8 @@ const ok = (c, m) => {
   await p.getByRole("button", { name: "Refresh", exact: true }).click();
   await p.locator('iframe[title="Live preview"]').waitFor();
   ok(true, "refresh keeps the preview");
-  await p.getByRole("radio", { name: "Small phone" }).click();
+  await p.getByRole("radio", { name: "Tablet" }).click();
+  await p.getByRole("button", { name: "Landscape" }).click();
   ok(await p.locator('iframe[title="Live preview"]').isVisible(), "device switch keeps preview");
   ok(
     (await p.getByRole("button", { name: /^(Stop|Start preview)$/ }).count()) === 0,

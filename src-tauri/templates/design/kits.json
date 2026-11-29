@@ -1,0 +1,119 @@
+{
+  "version": 1,
+  "kits": [
+    {
+      "id": "fresh",
+      "name": "Studio Fresh",
+      "package": null,
+      "version": null,
+      "license": "own",
+      "likes": null,
+      "family": "material",
+      "needs": []
+    },
+    {
+      "id": "soft",
+      "name": "Studio Soft",
+      "package": null,
+      "version": null,
+      "license": "own",
+      "likes": null,
+      "family": "material",
+      "needs": []
+    },
+    {
+      "id": "mono",
+      "name": "Studio Mono",
+      "package": null,
+      "version": null,
+      "license": "own",
+      "likes": null,
+      "family": "material",
+      "needs": []
+    },
+    {
+      "id": "ios",
+      "name": "Cupertino (iOS)",
+      "package": "cupertino_ui",
+      "version": "^1.1.7",
+      "license": "BSD-3-Clause",
+      "likes": 161,
+      "family": "cupertino",
+      "needs": [
+        "cupertino_ui"
+      ]
+    },
+    {
+      "id": "shadcn_ui",
+      "name": "shadcn/ui",
+      "package": "shadcn_ui",
+      "version": "^0.61.2",
+      "license": "MIT",
+      "likes": 981,
+      "family": "shadcn",
+      "needs": [
+        "shadcn_ui"
+      ]
+    },
+    {
+      "id": "forui",
+      "name": "Forui",
+      "package": "forui",
+      "version": "^0.28.0",
+      "license": "OFL-1.1 + MIT",
+      "likes": 449,
+      "family": "forui",
+      "needs": [
+        "forui"
+      ]
+    },
+    {
+      "id": "fluent_ui",
+      "name": "Fluent UI",
+      "package": "fluent_ui",
+      "version": "^4.18.1",
+      "license": "BSD-3-Clause",
+      "likes": 3232,
+      "family": "fluent",
+      "needs": [
+        "fluent_ui"
+      ]
+    },
+    {
+      "id": "getwidget",
+      "name": "GetWidget",
+      "package": "getwidget",
+      "version": "^7.0.2",
+      "license": "MIT",
+      "likes": 2586,
+      "family": "getwidget",
+      "needs": [
+        "getwidget"
+      ]
+    },
+    {
+      "id": "shadcn_flutter",
+      "name": "shadcn_flutter",
+      "package": "shadcn_flutter",
+      "version": "^0.0.55",
+      "license": "BSD-3-Clause",
+      "likes": 478,
+      "family": "shadcn",
+      "needs": [
+        "shadcn_flutter"
+      ]
+    },
+    {
+      "id": "flex_color_scheme",
+      "name": "FlexColorScheme",
+      "package": "flex_color_scheme",
+      "version": "^9.0.0",
+      "license": "BSD-3-Clause",
+      "likes": 3245,
+      "family": "material",
+      "needs": [
+        "flex_color_scheme"
+      ]
+    }
+  ]
+}

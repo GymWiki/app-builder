@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/design/design.dart';
 import '../../../core/models/entry.dart';
 
 class EntryTile extends StatelessWidget {
@@ -11,10 +12,9 @@ class EntryTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListTile(
-      dense: true,
+    return AppListTile(
+      title: entry.label,
       leading: const Icon(Icons.check_circle_outline),
-      title: Text(entry.label),
       trailing: Text('${_two(entry.time.hour)}:${_two(entry.time.minute)}'),
     );
   }
