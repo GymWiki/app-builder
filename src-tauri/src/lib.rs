@@ -3,6 +3,8 @@ mod appbuild;
 mod onboarding;
 mod blueprint;
 mod config;
+mod design;
+mod uicheck;
 mod scaffold;
 mod licenses;
 mod data_gen;
@@ -209,6 +211,9 @@ pub fn run() {
             commands::theme_get,
             commands::theme_set,
             commands::theme_apply,
+            commands::ui_kits_list,
+            commands::ui_propose,
+            commands::ui_check,
             commands::ux_summary,
             commands::app_restart,
             commands::data_apply,

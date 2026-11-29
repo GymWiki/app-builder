@@ -98,12 +98,26 @@ pub struct Report {
     pub limited: bool,
     pub cancelled: bool,
     pub models: Vec<String>,
+    /// UI-controles (fase 15): pagina's zonder bevinding bij de eerste scan, automatisch herstelde plekken, resterende bevindingen en of de Flutter-UI-test slaagde.
+    pub ui: Option<UiSummary>,
+}
+
+#[derive(Debug, Clone, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct UiSummary {
+    pub pages_total: u32,
+    pub pages_clean_first_scan: u32,
+    pub fixed: usize,
+    pub findings: usize,
+    pub tests_ran: bool,
+    pub tests_ok: bool,
+    pub test_seconds: u64,
 }
 
 // ───────────── prompts ─────────────
 
 fn style_rules(bp: &Blueprint) -> String {
-    format!("Style rules: colors only from Theme.of(context).colorScheme, spacing/radius from AppSpacing/AppRadius (lib/core/theme/tokens.dart), no hard-coded colors, fonts or magic numbers. Look: {} ({} look, {} font). Texts for the user are in the language \"{}\".", bp.style.card, bp.style.kit, bp.style.font, bp.app.language)
+    format!("Style rules (skill studio-ui): screens use only the design layer (import '../../core/design/design.dart'): AppPage, AppButton, AppCard, AppListTile, AppTextField, AppEmptyState/AppLoading/AppErrorState, context.tokens and AppSpace. No Scaffold/AppBar/Card/ElevatedButton/TextField in screens, no Color(...)/Colors.x/TextStyle(...), no fixed pixel widths (screens adapt to phone and tablet), icon buttons need a tooltip. Look: {} ({} look, {} font). Texts for the user are in the language \"{}\".", bp.style.card, bp.style.kit, bp.style.font, bp.app.language)
 }
 
 pub fn core_prompt(bp: &Blueprint) -> String {
@@ -365,6 +379,34 @@ pub fn run(mgr: &ChatManager, ctx: &ChatCtx, project_id: &str, bp: &Blueprint, p
         progress();
     }
 
+    // ── 3b. UI-controles: scanner + deterministisch herstel + Flutter-test (contrast, overflow op 3 formaten, tekstschaal 1,5) ──
+    let mut ui = None;
+    if core_ok && !handle.is_cancelled() && crate::design::is_design_project(&dir) {
+        let t0 = Instant::now();
+        let flutter = ctx.flutter.clone().or_else(|| crate::proc::find("flutter")).filter(|_| ctx.checks);
+        let full = crate::uicheck::run_full(&dir, flutter.as_deref(), true);
+        let mut g = sh.lock().unwrap_or_else(|e| e.into_inner());
+        for f in &full.report.findings {
+            if let Some(id) = f.file.strip_prefix("lib/features/").and_then(|r| r.split('/').next()) {
+                if let Some(p) = g.pages.iter_mut().find(|p| p.id == id && p.status == "done") {
+                    p.status = "attention".into();
+                }
+            }
+        }
+        drop(g);
+        ui = Some(UiSummary {
+            pages_total: full.report.pages_total,
+            pages_clean_first_scan: full.report.pages_clean_before,
+            fixed: full.report.fixed.len(),
+            findings: full.report.findings.len() + full.tests.findings.len(),
+            tests_ran: full.tests.ran,
+            tests_ok: full.tests.ok,
+            test_seconds: full.tests.seconds,
+        });
+        record("ui_checks", t0.elapsed().as_secs(), 0, 0);
+        progress();
+    }
+
     // ── afronden of annuleren: altijd een consistente staat ──
     let cancelled = handle.is_cancelled();
     if cancelled {
@@ -394,6 +436,7 @@ pub fn run(mgr: &ChatManager, ctx: &ChatCtx, project_id: &str, bp: &Blueprint, p
         limited: g.limited,
         cancelled,
         models: g.models.clone(),
+        ui,
     };
     drop(g);
     sh.lock().unwrap_or_else(|e| e.into_inner()).phase = "done".into();

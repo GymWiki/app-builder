@@ -101,7 +101,7 @@ fn owned_files() -> Vec<Owned> {
     }
     skill!("studio-screen", "structure.md");
     skill!("studio-theme", "fonts.md");
-    skill!("studio-ui-kit", "kits.md");
+    skill!("studio-ui", "design.md");
     skill!("studio-data-auth", "accounts.md");
     skill!("studio-release", "checklist.md");
     skill!("studio-store-listing", "legal.md");
@@ -263,7 +263,7 @@ fn apply_feature_notes(dir: &Path, rep: &mut ProfileReport) -> AppResult<()> {
         for file in INSTRUCTION_FILES {
             let rel = format!("lib/features/{name}/{file}");
             if !dir.join(&rel).exists() {
-                write_file(dir, &rel, &format!("# Feature: {name}\n- Screen in `{name}_screen.dart`; logic in a Riverpod Notifier in `{name}_controller.dart`; widgets in `widgets/`.\n- Use `AppSpacing`/`AppRadius` and the color scheme; no hard-coded colors.\n- Shared models and widgets go to lib/core.\n"))?;
+                write_file(dir, &rel, &format!("# Feature: {name}\n- Screen in `{name}_screen.dart`; logic in a Riverpod Notifier in `{name}_controller.dart`; widgets in `widgets/`.\n- Use only the design layer (AppPage, AppButton, AppCard, context.tokens, AppSpace); no loose colors, TextStyles or bare Material widgets.\n- Shared models and widgets go to lib/core.\n"))?;
                 rep.written.push(rel);
             }
         }
@@ -369,7 +369,7 @@ mod tests {
         let r = apply(&d, &facts()).unwrap();
         for f in [
             "CLAUDE.md", ".claude/settings.json", ".claude/rules/flutter.md", ".claude/hooks/studio_format.dart",
-            ".claude/skills/studio-screen/SKILL.md", ".claude/skills/studio-theme/SKILL.md", ".claude/skills/studio-ui-kit/SKILL.md",
+            ".claude/skills/studio-screen/SKILL.md", ".claude/skills/studio-theme/SKILL.md", ".claude/skills/studio-ui/SKILL.md",
             ".claude/skills/studio-data-auth/SKILL.md", ".claude/skills/studio-release/SKILL.md", ".claude/skills/studio-store-listing/SKILL.md",
             ".studio/profile.json", "lib/features/home/CLAUDE.md",
             "AGENTS.md", "GEMINI.md", ".agents/skills/studio-screen/SKILL.md", ".agents/skills/studio-release/references/checklist.md", ".gemini/skills/studio-theme/SKILL.md",
@@ -389,7 +389,7 @@ mod tests {
         assert_eq!(read(&d, "AGENTS.md"), claude);
         assert_eq!(read(&d, "GEMINI.md"), claude);
         assert_eq!(read(&d, ".agents/skills/studio-screen/SKILL.md"), read(&d, ".claude/skills/studio-screen/SKILL.md"));
-        assert_eq!(read(&d, ".gemini/skills/studio-ui-kit/references/kits.md"), read(&d, ".claude/skills/studio-ui-kit/references/kits.md"));
+        assert_eq!(read(&d, ".gemini/skills/studio-ui/references/design.md"), read(&d, ".claude/skills/studio-ui/references/design.md"));
         // eigen tekst in AGENTS.md blijft staan en ons blok wordt bijgewerkt
         std::fs::write(d.join("AGENTS.md"), "# My notes\nAlways answer in Dutch.\n").unwrap();
         apply(&d, &facts()).unwrap();
@@ -408,7 +408,7 @@ mod tests {
         apply(&d, &facts()).unwrap();
         let md = read(&d, "CLAUDE.md");
         assert!(md.lines().count() < 40, "{} lines", md.lines().count());
-        for must in ["STUDIO.md", "Riverpod", "go_router", "lib/core/", "lib/features/", "list_screens", "AppSpacing"] {
+        for must in ["STUDIO.md", "Riverpod", "go_router", "lib/core/", "lib/features/", "list_screens", "AppSpace"] {
             assert!(md.contains(must), "{must}");
         }
         assert!(md.contains("breid_bereik_uit") && md.contains("scherm_index"), "profile v2 knows the scope tool and the index");

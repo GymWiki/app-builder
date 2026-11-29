@@ -165,7 +165,11 @@
       "small": "Small phone",
       "medium": "Phone",
       "large": "Large phone",
-      "tablet": "Tablet"
+      "tablet": "Tablet",
+      "landscape": "Phone, landscape",
+      "tabletLandscape": "Tablet, landscape",
+      "phone": "Phone",
+      "landscapeToggle": "Landscape"
     },
     "previewTheme": "Preview theme",
     "panels": {
@@ -623,7 +627,9 @@
       "selection_exceeded": "Claude also changed something outside the marked box.",
       "engine_limit": "{{name}} has reached its limit. The next task will use {{next}}.",
       "engine_limit_none": "{{name}} has reached its limit. No other AI is ready yet: add one under Settings, AI connections.",
-      "handover": "Handing over from {{from}} to {{to}} with a short note."
+      "handover": "Handing over from {{from}} to {{to}} with a short note.",
+      "ui_fixed": "Tidied up the look: {{detail}} places now use the app's design.",
+      "ui_issues": "{{detail}} places in your pages do not follow the app's design yet."
     }
   },
   "preview": {
@@ -813,7 +819,50 @@
       "defaultFont": "Default",
       "deviation": "The theme was changed by hand. Choose a color to put Studio’s theme back.",
       "pubGetFailed": "The font needs a download that didn’t work. Check your internet connection and choose the font again.",
-      "saved": "Saved"
+      "saved": "Saved",
+      "uikit": {
+        "title": "UI kit",
+        "help": "Pick a look for the whole app. Every page keeps working: only the building blocks and colours change. You can undo it right after.",
+        "current": "In use",
+        "undo": "Undo",
+        "switched": "UI kit changed",
+        "radius": "Corner roundness",
+        "radiusHelp": "0 is sharp, 32 is very round.",
+        "ask": "Ask for a different UI",
+        "askHelp": "Describe what you want; the AI proposes three styles (colours and a kit). Your pages stay as they are.",
+        "askPlaceholder": "For example: warmer and friendlier",
+        "askButton": "Show 3 proposals",
+        "asking": "Thinking up styles…",
+        "none": "No proposals this time. Check that your AI is signed in and try again.",
+        "use": "Use this style",
+        "meta": "{{license}} · {{likes}} likes",
+        "metaOwn": "Studio design · no extra package",
+        "preview": "Example screen in this kit",
+        "kits": {
+          "fresh": "Calm and airy: soft surfaces, subtle borders. The default.",
+          "soft": "Extra round corners and friendly shapes.",
+          "mono": "Flat and sharp, no shadows. Serious and compact.",
+          "ios": "Native iPhone look with Cupertino controls.",
+          "shadcn_ui": "The popular minimalist look from the web, in Flutter.",
+          "forui": "Clean, modern components in a neutral style.",
+          "fluent_ui": "Microsoft's Fluent look: ideal for desktop apps.",
+          "getwidget": "Colourful, ready-made components for quick apps.",
+          "shadcn_flutter": "Complete shadcn set with many components.",
+          "flex_color_scheme": "Refined Material 3 with tuned colours and surfaces."
+        },
+        "kitNames": {
+          "fresh": "Studio Fresh",
+          "soft": "Studio Soft",
+          "mono": "Studio Mono",
+          "ios": "iPhone style",
+          "shadcn_ui": "shadcn/ui",
+          "forui": "Forui",
+          "fluent_ui": "Fluent (Windows)",
+          "getwidget": "GetWidget",
+          "shadcn_flutter": "shadcn (full)",
+          "flex_color_scheme": "FlexColorScheme"
+        }
+      }
     },
     "data": {
       "title": "Data and login",

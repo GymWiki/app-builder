@@ -73,6 +73,8 @@ fn dart_escape(s: &str) -> String {
 
 const FRAMEWORK_MATERIAL: &str = "import 'package:flutter/material.dart';";
 const SPLIT_MATERIAL: &str = "import 'package:material_ui/material_ui.dart';";
+const FRAMEWORK_CUPERTINO: &str = "import 'package:flutter/cupertino.dart';";
+const SPLIT_CUPERTINO: &str = "import 'package:cupertino_ui/cupertino_ui.dart';";
 
 /// Sinds Flutter 3.50 staat Material in een eigen package (`material_ui`) en is
 /// `package:flutter/material.dart` verouderd. Nieuwe projecten krijgen die dependency van
@@ -83,7 +85,7 @@ pub fn uses_material_ui(dir: &std::path::Path) -> bool {
 
 /// Zet de Material-import van een bestandstekst goed voor dit project.
 pub fn adapt_material(dir: &std::path::Path, text: &str) -> String {
-    if uses_material_ui(dir) { text.replace(FRAMEWORK_MATERIAL, SPLIT_MATERIAL) } else { text.to_string() }
+    if uses_material_ui(dir) { text.replace(FRAMEWORK_MATERIAL, SPLIT_MATERIAL).replace(FRAMEWORK_CUPERTINO, SPLIT_CUPERTINO) } else { text.to_string() }
 }
 
 /// Schrijft alle sjabloonbestanden in `dir` (bestaande bestanden worden overschreven: alleen voor een nieuw project).
@@ -96,6 +98,8 @@ pub fn write_all(dir: &std::path::Path, template: &str, app_name: &str) -> AppRe
         }
         std::fs::write(p, adapt_material(dir, &f.contents.replace("__APP_NAME__", &dart_escape(app_name))))?;
     }
+    // ontwerplaag: tokens, wrappers, standaard-kit en het gegenereerde thema
+    crate::design::write_base(dir, &crate::config::ThemeCfg { seed: Some("#0D9488".into()), ..Default::default() })?;
     Ok(())
 }
 

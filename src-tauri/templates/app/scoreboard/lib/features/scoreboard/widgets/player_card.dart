@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/design/design.dart';
 import '../../../core/models/player.dart';
-import '../../../core/theme/tokens.dart';
 
 class PlayerCard extends StatelessWidget {
   const PlayerCard({super.key, required this.player, required this.onChange});
@@ -11,28 +11,19 @@ class PlayerCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    return Card(
-      margin: const EdgeInsets.only(bottom: AppSpacing.md),
+    final text = context.tokens.textTheme;
+    return AppCard(
       child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Text(player.name, style: text.titleLarge),
-          Text('${player.score}', style: text.displayLarge),
+          Text('${player.score}', style: text.displaySmall),
+          const SizedBox(height: AppSpace.sm),
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              IconButton.filledTonal(
-                tooltip: 'Minus one',
-                icon: const Icon(Icons.remove),
-                onPressed: () => onChange(-1),
-              ),
-              const SizedBox(width: AppSpacing.md),
-              IconButton.filled(
-                tooltip: 'Plus one',
-                icon: const Icon(Icons.add),
-                onPressed: () => onChange(1),
-              ),
+              AppIconButton(icon: Icons.remove, tooltip: 'Minus one', onPressed: () => onChange(-1)),
+              const SizedBox(width: AppSpace.md),
+              AppIconButton(icon: Icons.add, tooltip: 'Plus one', filled: true, onPressed: () => onChange(1)),
             ],
           ),
         ],

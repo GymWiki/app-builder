@@ -2,12 +2,14 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
 
-export type DeviceId = "small" | "medium" | "large" | "tablet";
+export type DeviceId = "small" | "medium" | "large" | "tablet" | "landscape" | "tabletLandscape";
 export const DEVICES: Record<DeviceId, { w: number; h: number }> = {
   small: { w: 320, h: 640 },
   medium: { w: 360, h: 740 },
   large: { w: 412, h: 860 },
   tablet: { w: 600, h: 820 },
+  landscape: { w: 740, h: 360 },
+  tabletLandscape: { w: 1000, h: 640 },
 };
 
 /** Telefoonframe dat altijd in het middenpaneel past (schaalt mee, nooit groter dan 100%). */
@@ -58,13 +60,13 @@ export function PhoneFrame({
           }}
           className={cn(
             "shadow-pop box-border border-neutral-800 bg-neutral-800",
-            device === "tablet" ? "rounded-[2rem]" : "rounded-[2.75rem]",
+            device.startsWith("tablet") ? "rounded-[2rem]" : "rounded-[2.75rem]",
           )}
         >
           <div
             className={cn(
               "relative h-full w-full overflow-hidden",
-              device === "tablet" ? "rounded-[1.25rem]" : "rounded-[2rem]",
+              device.startsWith("tablet") ? "rounded-[1.25rem]" : "rounded-[2rem]",
               dark ? "bg-neutral-900 text-neutral-100" : "bg-white text-neutral-900",
             )}
           >

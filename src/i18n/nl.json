@@ -165,7 +165,11 @@
       "small": "Kleine telefoon",
       "medium": "Telefoon",
       "large": "Grote telefoon",
-      "tablet": "Tablet"
+      "tablet": "Tablet",
+      "landscape": "Telefoon, liggend",
+      "tabletLandscape": "Tablet, liggend",
+      "phone": "Telefoon",
+      "landscapeToggle": "Liggend"
     },
     "previewTheme": "Preview-thema",
     "panels": {
@@ -623,7 +627,9 @@
       "selection_exceeded": "Claude heeft ook iets buiten het gemarkeerde vak aangepast.",
       "engine_limit": "{{name}} heeft zijn limiet bereikt. De volgende opdracht gebruikt {{next}}.",
       "engine_limit_none": "{{name}} heeft zijn limiet bereikt. Er is nog geen andere AI klaar: voeg er een toe onder Instellingen, AI-verbindingen.",
-      "handover": "Overdracht van {{from}} naar {{to}} met een korte notitie."
+      "handover": "Overdracht van {{from}} naar {{to}} met een korte notitie.",
+      "ui_fixed": "Opgeruimd: {{detail}} plekken gebruiken nu de vormgeving van de app.",
+      "ui_issues": "{{detail}} plekken in je pagina's volgen de vormgeving van de app nog niet."
     }
   },
   "preview": {
@@ -813,7 +819,50 @@
       "defaultFont": "Standaard",
       "deviation": "Het thema is met de hand aangepast. Kies een kleur om het thema van Studio terug te zetten.",
       "pubGetFailed": "Voor het lettertype is een download nodig die niet lukte. Controleer je internet en kies het lettertype opnieuw.",
-      "saved": "Opgeslagen"
+      "saved": "Opgeslagen",
+      "uikit": {
+        "title": "UI-kit",
+        "help": "Kies een stijl voor de hele app. Alle pagina's blijven werken: alleen de bouwstenen en kleuren veranderen. Je kunt het direct ongedaan maken.",
+        "current": "In gebruik",
+        "undo": "Ongedaan maken",
+        "switched": "UI-kit gewijzigd",
+        "radius": "Afronding van hoeken",
+        "radiusHelp": "0 is scherp, 32 is heel rond.",
+        "ask": "Vraag om een andere UI",
+        "askHelp": "Beschrijf wat je wilt; de AI stelt drie stijlen voor (kleuren en een kit). Je pagina's blijven zoals ze zijn.",
+        "askPlaceholder": "Bijvoorbeeld: warmer en vriendelijker",
+        "askButton": "Toon 3 voorstellen",
+        "asking": "Stijlen bedenken…",
+        "none": "Deze keer geen voorstellen. Controleer of je AI is ingelogd en probeer opnieuw.",
+        "use": "Gebruik deze stijl",
+        "meta": "{{license}} · {{likes}} likes",
+        "metaOwn": "Studio-ontwerp · geen extra pakket",
+        "preview": "Voorbeeldscherm in deze kit",
+        "kits": {
+          "fresh": "Rustig en luchtig: zachte vlakken, subtiele randen. De standaard.",
+          "soft": "Extra ronde hoeken en vriendelijke vormen.",
+          "mono": "Plat en scherp, zonder schaduwen. Zakelijk en compact.",
+          "ios": "Echte iPhone-uitstraling met Cupertino-onderdelen.",
+          "shadcn_ui": "De populaire minimalistische webstijl, in Flutter.",
+          "forui": "Strakke, moderne onderdelen in een neutrale stijl.",
+          "fluent_ui": "Microsofts Fluent-stijl: ideaal voor desktop-apps.",
+          "getwidget": "Kleurrijke kant-en-klare onderdelen voor snelle apps.",
+          "shadcn_flutter": "Complete shadcn-set met veel onderdelen.",
+          "flex_color_scheme": "Verfijnd Material 3 met afgestemde kleuren en vlakken."
+        },
+        "kitNames": {
+          "fresh": "Studio Fresh",
+          "soft": "Studio Soft",
+          "mono": "Studio Mono",
+          "ios": "iPhone style",
+          "shadcn_ui": "shadcn/ui",
+          "forui": "Forui",
+          "fluent_ui": "Fluent (Windows)",
+          "getwidget": "GetWidget",
+          "shadcn_flutter": "shadcn (full)",
+          "flex_color_scheme": "FlexColorScheme"
+        }
+      }
     },
     "data": {
       "title": "Data en inloggen",

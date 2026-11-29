@@ -853,6 +853,9 @@ pub fn theme_get(state: State<'_, AppState>, project_id: String) -> AppResult<se
     let cfg = crate::config::load(&dir);
     v["font"] = serde_json::json!(cfg.theme.font);
     v["kit"] = serde_json::json!(cfg.theme.kit);
+    v["designLayer"] = serde_json::json!(crate::design::is_design_project(&dir));
+    v["uiKit"] = serde_json::json!(cfg.theme.ui_kit.clone().unwrap_or_else(|| crate::design::DEFAULT_KIT.into()));
+    v["radius"] = serde_json::json!(cfg.theme.radius.unwrap_or(crate::design::DEFAULT_RADIUS));
     // Is er iets met de hand veranderd? (de UI zegt dat dan kort en past het stil terug)
     v["deviation"] = serde_json::json!(cfg.theme.seed.is_some() && crate::config::plan(&dir, &cfg).iter().any(|c| c.area == "theme"));
     Ok(v)
@@ -871,6 +874,43 @@ pub struct ThemePatch {
     /// `Some("")` = terug naar de standaard.
     pub font: Option<String>,
     pub kit: Option<String>,
+    pub ui_kit: Option<String>,
+    pub radius: Option<u32>,
+}
+
+/// De tien UI-kits van de Thema-pagina (manifest `templates/design/kits.json`).
+#[tauri::command]
+pub fn ui_kits_list() -> Vec<crate::design::KitInfo> {
+    crate::design::kits()
+}
+
+/// UI-controles: scannen en eenvoudige afwijkingen herstellen; met `with_tests` ook de Flutter-test (contrast, overflow op 3 formaten, tekstschaal 1,5).
+#[tauri::command]
+pub async fn ui_check(state: State<'_, AppState>, project_id: String, with_tests: bool) -> AppResult<crate::uicheck::FullReport> {
+    let (p, dir) = project_and_dir(&state, &project_id)?;
+    let db = state.db.clone();
+    blocking(move || {
+        let before = crate::uicheck::scan(&dir);
+        if !before.findings.is_empty() {
+            let _ = crate::studio_tools::create_snapshot(&db, &p, "Before tidying up the look", "auto");
+        }
+        let flutter = proc::find("flutter");
+        Ok(crate::uicheck::run_full(&dir, flutter.as_deref(), with_tests))
+    })
+    .await
+}
+
+/// "Vraag om een andere UI": de AI stelt 2–3 stijlen voor als tokens + kit (geen paginawijzigingen). Zonder AI: een lege lijst.
+#[tauri::command]
+pub async fn ui_propose(state: State<'_, AppState>, project_id: String, wish: String) -> AppResult<Vec<crate::design::Proposal>> {
+    let (_, dir) = project_and_dir(&state, &project_id)?;
+    let (chat, ctx) = (state.chat.clone(), state.chat_ctx.clone());
+    blocking(move || {
+        let cfg = crate::config::load(&dir);
+        let text = chat.ask_text(&ctx, &crate::design::proposals_prompt(&wish, &cfg.theme), crate::chat::StepTier::Light, std::time::Duration::from_secs(90));
+        Ok(text.as_deref().map(crate::design::parse_proposals).unwrap_or_default())
+    })
+    .await
 }
 
 /// Thema-instellingen opslaan en meteen toepassen (deterministisch, geen AI): kleur, lettertype, stijl en koppeling aan de app.
@@ -891,9 +931,32 @@ pub async fn theme_apply(state: State<'_, AppState>, project_id: String, patch: 
         if let Some(k) = patch.kit {
             cfg.theme.kit = Some(k).filter(|x| !x.is_empty() && x != "material");
         }
+        if let Some(k) = patch.ui_kit {
+            cfg.theme.ui_kit = Some(k).filter(|x| !x.is_empty());
+        }
+        if let Some(r) = patch.radius {
+            cfg.theme.radius = Some(r);
+        }
         crate::config::validate(&cfg)?;
         if !crate::config::plan(&dir, &cfg).is_empty() {
             let _ = crate::studio_tools::create_snapshot(&db, &p, "Before changing the theme", "auto");
+        }
+        // Een kit met een eigen pakket: eerst het pakket (anders compileert de nieuwe adapter niet), dan de adapter.
+        if crate::design::is_design_project(&dir) {
+            let missing = crate::design::missing_packages(&dir, cfg.theme.ui_kit.as_deref().unwrap_or(crate::design::DEFAULT_KIT));
+            if !missing.is_empty() {
+                let ok = match proc::find("flutter") {
+                    Some(f) => {
+                        let mut args: Vec<&str> = vec!["pub", "add"];
+                        args.extend(missing.iter().map(String::as_str));
+                        proc::run(&f, &args, Some(&dir), std::time::Duration::from_secs(240)).map(|o| o.status == Some(0)).unwrap_or(false)
+                    }
+                    None => false,
+                };
+                if !ok {
+                    return Err(AppError::Invalid("the ui kit package could not be installed".into()));
+                }
+            }
         }
         let rep = crate::config::apply(&dir, &cfg)?;
         let mut pub_get_failed = false;

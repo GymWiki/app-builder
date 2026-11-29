@@ -645,6 +645,16 @@ impl ChatManager {
                 if let Some(code) = code {
                     emit_event(Some(&sid), &ChatEvent::Status { code: code.into(), detail: None });
                 }
+                // UI-controles (deterministisch): losse kleuren/stijlen/kale widgets in pagina's; eenvoudige gevallen direct herstellen.
+                if !gate_result.rolled_back && crate::design::is_design_project(&dir) && changed(&dir).iter().any(|f| f.starts_with("lib/features/") && f.ends_with(".dart")) {
+                    let r = crate::uicheck::run_full(&dir, None, false).report;
+                    if !r.fixed.is_empty() {
+                        emit_event(Some(&sid), &ChatEvent::Status { code: "ui_fixed".into(), detail: Some(r.fixed.len().to_string()) });
+                    }
+                    if !r.findings.is_empty() {
+                        emit_event(Some(&sid), &ChatEvent::Status { code: "ui_issues".into(), detail: Some(r.findings.len().to_string()) });
+                    }
+                }
             }
         }
         if gate_result.rolled_back {

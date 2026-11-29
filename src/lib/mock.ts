@@ -576,7 +576,10 @@ const fs = {
   seed: "#4F46E5" as string | null,
   font: null as string | null,
   kit: null as string | null,
+  uiKit: "fresh",
+  radius: 12,
 };
+const UI_KITS = [{"id": "fresh", "name": "Studio Fresh", "package": null, "version": null, "license": "own", "likes": null, "family": "material", "needs": []}, {"id": "soft", "name": "Studio Soft", "package": null, "version": null, "license": "own", "likes": null, "family": "material", "needs": []}, {"id": "mono", "name": "Studio Mono", "package": null, "version": null, "license": "own", "likes": null, "family": "material", "needs": []}, {"id": "ios", "name": "Cupertino (iOS)", "package": "cupertino_ui", "version": "^1.1.7", "license": "BSD-3-Clause", "likes": 161, "family": "cupertino", "needs": ["cupertino_ui"]}, {"id": "shadcn_ui", "name": "shadcn/ui", "package": "shadcn_ui", "version": "^0.61.2", "license": "MIT", "likes": 981, "family": "shadcn", "needs": ["shadcn_ui"]}, {"id": "forui", "name": "Forui", "package": "forui", "version": "^0.28.0", "license": "OFL-1.1 + MIT", "likes": 449, "family": "forui", "needs": ["forui"]}, {"id": "fluent_ui", "name": "Fluent UI", "package": "fluent_ui", "version": "^4.18.1", "license": "BSD-3-Clause", "likes": 3232, "family": "fluent", "needs": ["fluent_ui"]}, {"id": "getwidget", "name": "GetWidget", "package": "getwidget", "version": "^7.0.2", "license": "MIT", "likes": 2586, "family": "getwidget", "needs": ["getwidget"]}, {"id": "shadcn_flutter", "name": "shadcn_flutter", "package": "shadcn_flutter", "version": "^0.0.55", "license": "BSD-3-Clause", "likes": 478, "family": "shadcn", "needs": ["shadcn_flutter"]}, {"id": "flex_color_scheme", "name": "FlexColorScheme", "package": "flex_color_scheme", "version": "^9.0.0", "license": "BSD-3-Clause", "likes": 3245, "family": "material", "needs": ["flex_color_scheme"]}];
 let snaps = [
   {
     id: "s3",
@@ -1083,9 +1086,25 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
             },
           ];
     case "theme_get":
-      return { managed: fs.seed !== null, seedColor: fs.seed, font: fs.font, kit: fs.kit, deviation: false };
+      return { managed: fs.seed !== null, seedColor: fs.seed, font: fs.font, kit: fs.kit, deviation: false, designLayer: true, uiKit: fs.uiKit, radius: fs.radius };
+    case "ui_kits_list":
+      return UI_KITS;
+    case "ui_propose":
+      return (args.wish as string).includes("none")
+        ? []
+        : [
+            { name: "Calm sea", note: "Quiet blues and soft corners.", seed: "#2563EB", radius: 20, font: "Lora", kit: "soft" },
+            { name: "Warm studio", note: "Friendly and warm.", seed: "#EA580C", radius: 14, font: "Poppins", kit: "fresh" },
+            { name: "Crisp ink", note: "Sharp, flat and serious.", seed: "#475569", radius: 4, font: "Inter", kit: "mono" },
+          ];
     case "theme_apply": {
-      const patch = args.patch as { seedColor?: string; font?: string; kit?: string };
+      const patch = args.patch as { seedColor?: string; font?: string; kit?: string; uiKit?: string; radius?: number };
+      if (patch.uiKit) fs.uiKit = patch.uiKit;
+      if (patch.radius !== undefined) fs.radius = patch.radius;
+      snaps = [
+        { id: `a${snaps.length + 1}`, commit: `f${snaps.length}f${snaps.length}f`, label: "Before changing the theme", kind: "auto", version: "1.0.0", createdAt: new Date().toISOString() },
+        ...snaps,
+      ];
       if (patch.seedColor) fs.seed = patch.seedColor.toUpperCase();
       if (patch.font !== undefined) fs.font = patch.font || null;
       if (patch.kit !== undefined) fs.kit = patch.kit && patch.kit !== "material" ? patch.kit : null;

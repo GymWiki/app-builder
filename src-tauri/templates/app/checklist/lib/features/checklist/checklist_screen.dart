@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/theme/tokens.dart';
-import '../../core/widgets/empty_state.dart';
+import '../../core/design/design.dart';
 import 'checklist_controller.dart';
 import 'widgets/checklist_item_tile.dart';
 
@@ -31,29 +30,23 @@ class _ChecklistScreenState extends ConsumerState<ChecklistScreen> {
   Widget build(BuildContext context) {
     final items = ref.watch(checklistProvider);
     final controller = ref.read(checklistProvider.notifier);
-    return Scaffold(
-      appBar: AppBar(title: const Text('__APP_NAME__')),
+    return AppPage(
+      title: '__APP_NAME__',
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.all(AppSpacing.md),
+            padding: const EdgeInsets.symmetric(vertical: AppSpace.md),
             child: Row(
               children: [
-                Expanded(
-                  child: TextField(
-                    controller: _input,
-                    decoration: const InputDecoration(labelText: 'New item', border: OutlineInputBorder()),
-                    onSubmitted: (_) => _add(),
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.sm),
-                IconButton.filled(tooltip: 'Add item', icon: const Icon(Icons.add), onPressed: _add),
+                Expanded(child: AppTextField(label: 'New item', controller: _input)),
+                const SizedBox(width: AppSpace.sm),
+                AppIconButton(icon: Icons.add, tooltip: 'Add item', filled: true, onPressed: _add),
               ],
             ),
           ),
           Expanded(
             child: items.isEmpty
-                ? const EmptyState(icon: Icons.check_circle_outline, message: 'Nothing to do. Nice!')
+                ? const AppEmptyState(icon: Icons.check_circle_outline, title: 'Nothing to do', message: 'Nice! Add something above.')
                 : ListView.builder(
                     itemCount: items.length,
                     itemBuilder: (context, index) => ChecklistItemTile(

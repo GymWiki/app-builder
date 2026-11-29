@@ -68,6 +68,18 @@ export async function onEvent<T>(name: string, cb: (payload: T) => void): Promis
   return listen<T>(name, (e) => cb(e.payload));
 }
 
+export type UiKit = {
+  id: string;
+  name: string;
+  package: string | null;
+  version: string | null;
+  license: string;
+  likes: number | null;
+  family: string;
+  needs: string[];
+};
+export type UiProposal = { name: string; note: string; seed: string; radius: number; font: string; kit: string };
+
 export const api = {
   appInfo: () => call<AppInfo>("app_info"),
   settingsGet: () => call<Settings>("settings_get"),
@@ -138,15 +150,17 @@ export const api = {
   previewReload: () => call<void>("preview_reload"),
   previewDevices: () => call<Device[]>("preview_devices"),
 
-  themeGet: (projectId: string) => call<{ managed: boolean; seedColor: string | null; font: string | null; kit: string | null; deviation: boolean }>(
+  themeGet: (projectId: string) => call<{ managed: boolean; seedColor: string | null; font: string | null; kit: string | null; deviation: boolean; designLayer?: boolean; uiKit?: string; radius?: number }>(
       "theme_get",
       { projectId },
     ),
-  themeApply: (projectId: string, patch: { seedColor?: string; font?: string; kit?: string }) =>
+  themeApply: (projectId: string, patch: { seedColor?: string; font?: string; kit?: string; uiKit?: string; radius?: number }) =>
     call<{ changed: { area: string; file: string }[]; needsPubGet: boolean; wired: boolean; notes: string[]; pubGetFailed: boolean }>(
       "theme_apply",
       { projectId, patch },
     ),
+  uiKitsList: () => call<UiKit[]>("ui_kits_list"),
+  uiPropose: (projectId: string, wish: string) => call<UiProposal[]>("ui_propose", { projectId, wish }),
   dataApply: (projectId: string) =>
     call<{
       changed: { area: string; file: string }[];

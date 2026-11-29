@@ -18,6 +18,10 @@ pub struct ThemeCfg {
     pub seed: Option<String>,
     pub font: Option<String>,
     pub kit: Option<String>,
+    /// UI-kit van de ontwerplaag (`design::kits()`); alleen voor projecten met `lib/core/design/`.
+    pub ui_kit: Option<String>,
+    /// Hoekradius van de ontwerplaag in dp.
+    pub radius: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -88,6 +92,16 @@ pub fn validate(cfg: &Config) -> AppResult<()> {
     if let Some(f) = &cfg.theme.font {
         if !FONTS.contains(&f.as_str()) {
             return Err(AppError::Invalid("unknown font".into()));
+        }
+    }
+    if let Some(k) = &cfg.theme.ui_kit {
+        if !crate::design::valid_kit(k) {
+            return Err(AppError::Invalid("unknown ui kit".into()));
+        }
+    }
+    if let Some(r) = cfg.theme.radius {
+        if r > 40 {
+            return Err(AppError::Invalid("radius must be 0-40".into()));
         }
     }
     if let Some(k) = &cfg.theme.kit {
@@ -207,6 +221,26 @@ fn app_slug(dir: &Path) -> String {
 fn theme_diff(dir: &Path, cfg: &Config) -> (Vec<(String, String, String)>, Vec<String>) {
     let mut out = vec![]; // (area, rel path, nieuwe inhoud)
     let mut notes = vec![];
+    if crate::design::is_design_project(dir) {
+        for (rel, text) in crate::design::generated(&cfg.theme) {
+            let want = crate::templates::adapt_material(dir, &text);
+            if std::fs::read_to_string(dir.join(&rel)).ok().as_deref() != Some(want.as_str()) {
+                out.push(("theme".into(), rel, want));
+            }
+        }
+        let json = format!("{}\n", serde_json::to_string_pretty(&serde_json::json!({ "seedColor": cfg.theme.seed.as_deref().unwrap_or("#0D9488").to_uppercase() })).unwrap_or_default());
+        if std::fs::read_to_string(dir.join(".studio/theme.json")).ok().as_deref() != Some(json.as_str()) {
+            out.push(("theme".into(), ".studio/theme.json".into(), json));
+        }
+        if cfg.theme.font.is_some() {
+            if let Ok(p) = std::fs::read_to_string(dir.join("pubspec.yaml")) {
+                if let Some(new) = pubspec_with_font(&p) {
+                    out.push(("theme".into(), "pubspec.yaml".into(), new));
+                }
+            }
+        }
+        return (out, notes);
+    }
     let Some(dart) = theme_dart(&cfg.theme) else { return (out, notes) };
     let rel = crate::studio_tools::theme_file(dir).to_string();
     let want = crate::templates::adapt_material(dir, &dart);
@@ -272,7 +306,7 @@ fn data_diff(dir: &Path, cfg: &Config) -> (Vec<(String, String, String)>, Vec<St
     if let Some(t) = g::auth_dart(d) {
         put(g::AUTH, t, false);
     }
-    if let Some(t) = g::login_dart(d) {
+    if let Some(t) = g::login_dart(d, crate::design::is_design_project(dir)) {
         put(g::LOGIN, t, true);
     }
     if d.provider == "supabase" && g::has_accounts(d) {
@@ -368,7 +402,7 @@ mod tests {
     fn applying_twice_changes_nothing_the_second_time() {
         let d = tmp("idem");
         let mut c = Config::default();
-        c.theme = ThemeCfg { seed: Some("#0d9488".into()), font: Some("Lora".into()), kit: Some("rounded".into()) };
+        c.theme = ThemeCfg { seed: Some("#0d9488".into()), font: Some("Lora".into()), kit: Some("rounded".into()), ..Default::default() };
         let r1 = apply(&d, &c).unwrap();
         assert!(r1.needs_pub_get && r1.wired && !r1.changed.is_empty());
         let app = std::fs::read_to_string(d.join("lib/app.dart")).unwrap();
@@ -443,7 +477,7 @@ mod tests {
 
     #[test]
     fn remembered_brand_choices_survive_a_round_trip_and_apply_to_a_new_project() {
-        let t = ThemeCfg { seed: Some("#112233".into()), font: Some("Inter".into()), kit: Some("rounded".into()) };
+        let t = ThemeCfg { seed: Some("#112233".into()), font: Some("Inter".into()), kit: Some("rounded".into()), ..Default::default() };
         let back: ThemeCfg = serde_json::from_str(&serde_json::to_string(&t).unwrap()).unwrap();
         assert_eq!(back, t);
         let d = tmp("brand");
@@ -479,7 +513,7 @@ mod tests {
         let flutter = crate::proc::find("flutter").expect("flutter");
         for kit in KITS {
             let mut c = Config::default();
-            c.theme = ThemeCfg { seed: Some("#0D9488".into()), font: std::env::var("STUDIO_TEST_FONT").ok(), kit: Some(kit.into()) };
+            c.theme = ThemeCfg { seed: Some("#0D9488".into()), font: std::env::var("STUDIO_TEST_FONT").ok(), kit: Some(kit.into()), ..Default::default() };
             let r = apply(&dir, &c).unwrap();
             if r.needs_pub_get {
                 let o = crate::proc::run(&flutter, &["pub", "get"], Some(&dir), std::time::Duration::from_secs(240)).unwrap();

@@ -6,6 +6,7 @@ import { api } from "@/lib/ipc";
 import { toastError } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { AskButton, Field, inputCls } from "./shared";
+import { UiKitSection } from "./ui-kit-section";
 
 export const PRESETS = ["#4F46E5", "#0D9488", "#2563EB", "#DB2777", "#EA580C", "#16A34A", "#7C3AED", "#475569"];
 export const isHex = (s: string) => /^#[0-9a-fA-F]{6}$/.test(s);
@@ -24,7 +25,24 @@ export function ThemePanel({ projectId }: { projectId: string }) {
   const font = theme.data?.font ?? "";
   const kit = theme.data?.kit ?? "material";
 
-  const apply = async (patch: { seedColor?: string; font?: string; kit?: string }, message: string) => {
+  const undo = async () => {
+    try {
+      const list = await api.snapshotsList(projectId);
+      const last = list.find((s) => s.label === "Before changing the theme");
+      if (last) {
+        await api.snapshotRestore(projectId, last.commit);
+        await qc.invalidateQueries({ queryKey: ["theme", projectId] });
+      }
+    } catch (e) {
+      toastError(e, t);
+    }
+  };
+
+  const apply = async (
+    patch: { seedColor?: string; font?: string; kit?: string; uiKit?: string; radius?: number },
+    message: string,
+    withUndo = false,
+  ) => {
     try {
       // Zonder gekozen kleur schrijft Studio meteen de standaardkleur mee, zodat lettertype en stijl ook werken.
       const full = { seedColor: current ?? "#4F46E5", ...patch };
@@ -32,7 +50,9 @@ export function ThemePanel({ projectId }: { projectId: string }) {
       setNote({ wired: r.wired, pubGetFailed: r.pubGetFailed });
       await qc.invalidateQueries({ queryKey: ["theme", projectId] });
       setEdit(null);
-      toast.success(message);
+      if (withUndo)
+        toast.success(message, { action: { label: t("sec.theme.uikit.undo"), onClick: () => void undo() } });
+      else toast.success(message);
     } catch (e) {
       toastError(e, t);
     }
@@ -130,22 +150,39 @@ export function ThemePanel({ projectId }: { projectId: string }) {
         <h3 className="t-heading">{t("sec.theme.fontTitle")}</h3>
         <p className="t-small text-muted-foreground">{t("sec.theme.fontHelp")}</p>
         <div role="radiogroup" aria-label={t("sec.theme.fontTitle")} className="flex flex-wrap gap-2">
-          {choice(t("sec.theme.defaultFont"), font === "", () => void apply({ font: "" }, t("sec.theme.saved")), "default")}
+          {choice(
+            t("sec.theme.defaultFont"),
+            font === "",
+            () => void apply({ font: "" }, t("sec.theme.saved")),
+            "default",
+          )}
           {FONTS.map((f) =>
             choice(t(`sec.theme.fonts.${f}`), font === f, () => void apply({ font: f }, t("sec.theme.saved")), f),
           )}
         </div>
       </section>
 
-      <section className="space-y-2">
-        <h3 className="t-heading">{t("sec.theme.kitTitle")}</h3>
-        <p className="t-small text-muted-foreground">{t("sec.theme.kitHelp")}</p>
-        <div role="radiogroup" aria-label={t("sec.theme.kitTitle")} className="flex flex-wrap gap-2">
-          {KITS.map((k) =>
-            choice(t(`sec.theme.kits.${k}`), kit === k, () => void apply({ kit: k }, t("sec.theme.saved")), k),
-          )}
-        </div>
-      </section>
+      {theme.data?.designLayer && (
+        <UiKitSection
+          projectId={projectId}
+          uiKit={theme.data.uiKit ?? "fresh"}
+          radius={theme.data.radius ?? 12}
+          seed={hex}
+          apply={apply}
+        />
+      )}
+
+      {!theme.data?.designLayer && (
+        <section className="space-y-2">
+          <h3 className="t-heading">{t("sec.theme.kitTitle")}</h3>
+          <p className="t-small text-muted-foreground">{t("sec.theme.kitHelp")}</p>
+          <div role="radiogroup" aria-label={t("sec.theme.kitTitle")} className="flex flex-wrap gap-2">
+            {KITS.map((k) =>
+              choice(t(`sec.theme.kits.${k}`), kit === k, () => void apply({ kit: k }, t("sec.theme.saved")), k),
+            )}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

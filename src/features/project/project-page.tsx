@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, FolderSearch, ListTree, PanelLeft, PanelRight, Settings, Sparkles } from "lucide-react";
+import { ArrowLeft, FolderSearch, ListTree, PanelLeft, PanelRight, RotateCw, Settings, Sparkles } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router";
@@ -42,7 +42,7 @@ import { scopePages, type Scope } from "./scope";
 import { useTasks } from "@/features/tasks/task-store";
 import { usePreview } from "@/features/preview/preview-store";
 import { cn } from "@/lib/utils";
-import { DEVICES, type DeviceId } from "./phone-frame";
+import type { DeviceId } from "./phone-frame";
 import { SECTIONS, type SectionId } from "./sections";
 import { Moon, Sun } from "lucide-react";
 
@@ -65,6 +65,10 @@ export default function ProjectPage() {
   const project = useQuery({ queryKey: qk.project(id), queryFn: () => api.projectGet(id) });
   const [section, setSection] = useState<SectionId>("screens");
   const [device, setDevice] = useState<DeviceId>("medium");
+  const deviceKind = device.startsWith("tablet") ? "tablet" : "phone";
+  const landscape = device === "landscape" || device === "tabletLandscape";
+  const deviceOf = (kind: "phone" | "tablet", land: boolean): DeviceId =>
+    kind === "tablet" ? (land ? "tabletLandscape" : "tablet") : land ? "landscape" : "medium";
   const [previewDark, setPreviewDark] = useState(false);
   const [screen, setScreen] = useState<PickedScreen | null>(null);
   /** Bereik van de chatopdracht: `null` = de huidige pagina (standaard); anders Hele app, een map of meerdere pagina's. */
@@ -278,26 +282,34 @@ export default function ProjectPage() {
 
         <div className="flex-1" />
 
-        <div
-          role="radiogroup"
-          aria-label={t("workspace.device.label")}
-          className="bg-muted hidden rounded-lg p-0.5 lg:inline-flex"
-        >
-          {(Object.keys(DEVICES) as DeviceId[]).map((d) => (
-            <button
-              key={d}
-              type="button"
-              role="radio"
-              aria-checked={device === d}
-              onClick={() => setDevice(d)}
-              className={cn(
-                "t-small h-7 rounded-md px-2.5 font-medium transition-colors duration-[var(--dur)]",
-                device === d ? "bg-card text-foreground shadow-soft" : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {t(`workspace.device.${d}`)}
-            </button>
-          ))}
+        <div className="hidden items-center gap-1 lg:flex">
+          <div role="radiogroup" aria-label={t("workspace.device.label")} className="bg-muted inline-flex rounded-lg p-0.5">
+            {(["phone", "tablet"] as const).map((k) => (
+              <button
+                key={k}
+                type="button"
+                role="radio"
+                aria-checked={deviceKind === k}
+                onClick={() => setDevice(deviceOf(k, landscape))}
+                className={cn(
+                  "t-small h-7 rounded-md px-2.5 font-medium transition-colors duration-[var(--dur)]",
+                  deviceKind === k ? "bg-card text-foreground shadow-soft" : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {t(`workspace.device.${k}`)}
+              </button>
+            ))}
+          </div>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-pressed={landscape}
+            aria-label={t("workspace.device.landscapeToggle")}
+            title={t("workspace.device.landscapeToggle")}
+            onClick={() => setDevice(deviceOf(deviceKind, !landscape))}
+          >
+            <RotateCw className={cn(landscape && "text-primary")} />
+          </Button>
         </div>
         <Button
           variant="ghost"
